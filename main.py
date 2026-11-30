@@ -75,16 +75,6 @@ class Game:
         # set window title
         pg.display.set_caption(TITLE)
 
-        # set ui manager
-        self.manager = pygame_gui.UIManager((SCREEN_WIDTH, SCREEN_HEIGHT), theme_path="quick_start.json")
-
-        self.ready_button = pygame_gui.elements.UIButton(
-            relative_rect=pg.Rect((SCREEN_HEIGHT/2, SCREEN_WIDTH/2),
-            (100, 50)),
-            text='ready up',
-            manager=self.manager
-            )
-
         self.running = True # game is running
         self.playing = True # game is playing
 
@@ -111,6 +101,52 @@ class Game:
             print("Could not connect to server:", error)
             self.network = None
             self.client_number = None
+
+        self.setup_ui() # ui is wip
+
+    def setup_ui(self):
+        # set ui manager
+        self.manager = pygame_gui.UIManager((SCREEN_WIDTH, SCREEN_HEIGHT), theme_path="quick_start.json")
+
+        self.ready_button = pygame_gui.elements.UIButton(
+            relative_rect=pg.Rect((SCREEN_WIDTH/2, SCREEN_HEIGHT/2),
+            (100, 50)),
+            text='ready up',
+            manager=self.manager
+            )
+
+        
+        # INFO PANEL
+        self.info_panel = pygame_gui.elements.UIPanel(
+            relative_rect=pg.Rect(20, SCREEN_HEIGHT - 120, 220, 100),
+            starting_height=1,
+            manager=self.manager
+        )
+
+        self.score_label = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(10, 10, 200, 30),
+            text="Score: 0",
+            manager=self.manager,
+            container=self.info_panel
+        )
+
+        self.status_label = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(10, 50, 200, 30),
+            text="Waiting...",
+            manager=self.manager,
+            container=self.info_panel
+        )
+
+        # CENTER PANEL
+        self.center_panel = pygame_gui.elements.UIPanel(
+            relative_rect=pg.Rect(SCREEN_WIDTH/2 - UI_CENTER_WIDTH/2, SCREEN_HEIGHT/2 - UI_CENTER_HEIGHT/2, UI_CENTER_WIDTH, UI_CENTER_HEIGHT),
+            starting_height=1,
+            manager=self.manager
+        )
+
+        pygame_gui.elements.UILabel
+
+        self.center_panel.hide()
 
     def load_data(self, map):
         self.game_dir = path.dirname(__file__)
@@ -251,13 +287,13 @@ class Game:
                 # set status : player : new status
                 case "set_status" if len(parts) == 3:
                     self.player_status[int(parts[1])] = parts[2]
-                    print("AD")
 
                 # 3 PHASES: Object selection, placement of object, completion of course
 
                 # game started
                 case "game_started":
                     self.game_state = "selection"
+
                 # selection finished
                 case "selection_finished":
                     self.game_state = "placement"
@@ -265,6 +301,10 @@ class Game:
                 case "finished_placement":
                     self.player.freeze_movement = False
                     self.game_state = "playing"
+                # all players finished course
+                case "all_players_finished":
+                    self.center_panel.show()
+                    self.game_state = "leaderboard"
 
             # print(self.player_status)
             
@@ -343,10 +383,8 @@ class Game:
 
         self.all_sprites.draw(self.screen) # draw all sprites
 
-        self.draw_text("Framex per second: " + str(self.clock.get_fps()), 24, WHITE, SCREEN_WIDTH/2, SCREEN_HEIGHT - 50)
-        self.draw_text("score: " + str(self.score), 24, WHITE, SCREEN_WIDTH/12, SCREEN_HEIGHT/10)
-        self.draw_text("high score: " + str(self.high_score), 24, WHITE, SCREEN_WIDTH/12, SCREEN_HEIGHT/12)
-       
+        # self.draw_text("Framex per second: " + str(self.clock.get_fps()), 24, WHITE, SCREEN_WIDTH/2, SCREEN_HEIGHT - 50)
+        
         if self.client_number != None: # only display if we have a client id
             self.draw_text("client: " + str(self.client_number), 24, WHITE, SCREEN_WIDTH/2, 70)
 
@@ -354,7 +392,17 @@ class Game:
             self.draw_text("current time: " + str(self.current_time), 24, WHITE, SCREEN_WIDTH/2, 100)
         else:
             self.draw_text("current time: " + str(self.player.final_time), 24, WHITE, SCREEN_WIDTH/2, 100)
-            
+        
+        self.score_label.set_text(f"Score: {self.score}")
+
+        match self.game_state:
+            case "selection":
+                self.status_label.set_text("Selection phase")
+            case "placement":
+                self.status_label.set_text("Placement phase")
+            case "playing":
+                self.status_label.set_text("Playing")
+
         self.manager.draw_ui(self.screen)
         pg.display.flip()
 

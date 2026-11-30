@@ -33,3 +33,7 @@ SCREEN_WIDTH = 1024 # width of screen
 SCREEN_HEIGHT = 768 # height of screen
 
 TITLE = "average chicken horse"
+
+######### ui panels #########
+UI_CENTER_WIDTH = 768
+UI_CENTER_HEIGHT = 500
