@@ -92,6 +92,8 @@ class Game:
 
         self.player_status = {}
 
+        self.player_finish_times = {}
+
         self.game_state = ""
 
         try: # try to connect to network
@@ -144,9 +146,43 @@ class Game:
             manager=self.manager
         )
 
-        pygame_gui.elements.UILabel
+        self.leaderboard_labels = []
 
         self.center_panel.hide()
+
+    # ai: efficient way to have multiple text label things for the leaderboard?
+    # (gpt-6-luna)
+
+    def update_leaderboard(self, leaderboard):
+        finish_times = {}
+
+        for row in leaderboard.split(","): # splits leader board
+            if "=" not in row: # if there is no "=", skip because not proper format for whatever reason
+                continue
+
+            player_id, seconds = row.split("=", 1) # only split once via the "=", returns player id and seconds
+            finish_times[int(player_id)] = float(seconds) # set the finish times, cast it from string
+
+        rows = sorted(
+            finish_times.items(),
+            key=lambda item: item[1]
+        ) # sort the finish times
+
+        while len(self.leaderboard_labels) < len(rows): # repeat until we have populated enough rows
+            i = len(self.leaderboard_labels) # simplify
+            self.leaderboard_labels.append(pygame_gui.elements.UILabel(
+                relative_rect=pg.Rect(20, 30 + i * 32, UI_CENTER_WIDTH - 40, 28), # set posiition
+                text="",
+                manager=self.manager,
+                container=self.center_panel
+            ))
+
+        for rank, (player_id, seconds) in enumerate(rows): # iterate through the rows
+            # set the text for each of the labels we made
+            # :.2f gets up to thte 2nd decimal place
+            self.leaderboard_labels[rank].set_text(
+                f"{rank + 1}. Player {player_id}: {str(seconds)}s"
+            )
 
     def load_data(self, map):
         self.game_dir = path.dirname(__file__)
@@ -277,6 +313,7 @@ class Game:
                 case "player_finished" if len(parts) == 3:
                     player_id = int(parts[1])
                     self.player_status[player_id] = "finished"
+                    # self.player_finish_times[player_id] = parts[2]
                 # updated score : player : score
                 case "updated_score" if len(parts) == 3:
                     player_id = int(parts[1])
@@ -301,9 +338,10 @@ class Game:
                 case "finished_placement":
                     self.player.freeze_movement = False
                     self.game_state = "playing"
-                # all players finished course
+                # all players finished course : finish times
                 case "all_players_finished":
                     self.center_panel.show()
+                    self.update_leaderboard(parts[1])
                     self.game_state = "leaderboard"
 
             # print(self.player_status)
@@ -347,7 +385,9 @@ class Game:
                     with open(path.join(self.game_dir, self.game_save_file), 'w') as file:
                         file.write(str(self.score))
                 if (self.network): # send player score to network
-                    response = self.network.send("score:" + str(self.score))
+                    response = self.network.send(
+                        f"score:{self.client_number}:{self.score}"
+                    )
                     print("Server response:", response)
 
                 if self.playing:
@@ -409,6 +449,6 @@ class Game:
 if __name__ == "__main__": # only run if this is the main file
     g = Game()
 
-while g.running:
-    g.new()
-    g.run()
+    while g.running:
+        g.new()
+        g.run()

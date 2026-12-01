@@ -23,7 +23,8 @@ s = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 try: # try to bind the server to the server and port
     s.bind((server, port))
 except socket.error as e: # error
-    str(e)
+    print(f"Could not bind server: {e}")
+    raise
 
 # wait for connections, if we have at least 2 connections, we can start
 s.listen(2)
@@ -32,6 +33,8 @@ print("Waiting for a connection, Server Started")
 next_client_id = 1
 clients = []
 player_data = {}
+finish_times = {}
+
 
 game_state = {
     "phase": "waiting",  # waiting, playing, finished
@@ -55,8 +58,21 @@ def threaded_client(conn, client_id): # client id is the client who sent
                 # check for client_id because we store data by the id
                 # player is ready
 
-                if not int(parts[1]) == client_id:
-                    return
+                # ensure that we have the message and client id
+
+                if len(parts) < 2:
+                    continue
+
+                # set the message client id carefully
+                try:
+                    message_client_id = int(parts[1])
+                except ValueError:
+                    continue
+
+                # make sure that the player who sent the message was not our client id
+                # dont read messages we sent
+                if message_client_id != client_id:
+                    continue
 
                 match parts[0]:
                     case "ready":
@@ -77,36 +93,47 @@ def threaded_client(conn, client_id): # client id is the client who sent
                     case "finished":
                         finish_time = float(parts[2])
 
+                        # if we already have a player finished, skip
+                        if game_state["players"][client_id]["finished"]:
+                            continue
+
+
                         game_state["players"][client_id]["finished"] = True
                         game_state["players"][client_id]["finish_time"] = finish_time
 
+                        finish_times[client_id] = finish_time
+
                         broadcast(f"player_finished:{client_id}:{finish_time}", exclude=conn)
 
-                        finished = 0 
-                        fastest_time = 0
-                        fastest_player = 0
-                        for player in game_state["players"].values(): # check all players
-                            if player["finish_time"]: # if we have a finish time, we finished 
-                                finished += 1
-                                
-                                if not fastest_time: # if we dont have a fastest time yet,
-                                    fastest_time = player["finish_time"]
-                                    fastest_player = player
-                                    continue
+                        game_state["players"][client_id]["score"] += 1
 
-                                if fastest_time > player["finish_time"]: # if the fastest time is slower
-                                    fastest_time = player["finish_time"] # set new fastest
-                                    fastest_player = player
-
-                                player["score"] += 1 # 1 point for finishing
-
-                        fastest_player["score"] += 1 # another point for finishing first
+                        # easier way to count how many players have finished
+                        finished = sum(
+                            1 for player in game_state["players"].values()
+                            if player["finished"]
+                        )
 
                         # check how many players have finished
                         if finished == len(game_state["players"]):
                             print("all player finished")
                             game_state["phase"] = "round_finished" # set phase
-                            broadcast("all_player_finished")
+
+                            # get the smallest number from finish times, and return the key of that finish time (client id)
+                            fastest_client_id = min(
+                                finish_times,
+                                key=finish_times.get
+                            )
+
+                            # increase score of fastest player
+                            game_state["players"][fastest_client_id]["score"] += 1
+
+                            # create a string in the format of "1=67,2=32"
+                            # this does NOT sort the leaderboard by fastest to slowest time
+                            leaderboard = ",".join(
+                                f"{player_id}={player_time}"
+                                for player_id, player_time in finish_times.items()
+                            )
+                            broadcast(f"all_players_finished:{leaderboard}")
 
                             for player_id, player in game_state["players"].items(): # items() gets item in dict
                                 # send the scores for each player
@@ -129,6 +156,15 @@ def threaded_client(conn, client_id): # client id is the client who sent
                             broadcast("finished_placement")
 
                         # dont continue because we still want the wall to be placed
+
+                    # handle score to basically ignore sending it back to the player who sent whilst updating game state
+                    case "score" if len(parts) == 3:
+                        game_state["players"][client_id]["score"] = int(parts[2])
+                        broadcast(
+                            f"updated_score:{client_id}:{parts[2]}",
+                            exclude=conn
+                        )
+                        continue
 
             broadcast(message, exclude=conn) # broadcast data to excluding the sender
         except Exception as error:
