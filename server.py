@@ -37,7 +37,7 @@ finish_times = {}
 
 
 game_state = {
-    "phase": "waiting",  # waiting, playing, finished
+    "phase": "waiting",  # waiting (initial waiting), selection, playing, finished, leaderboard
     "level": 1,
     "players": {},
     "walls": [],
@@ -85,8 +85,18 @@ def threaded_client(conn, client_id): # client id is the client who sent
                                 readied += 1
 
                         if readied == len(game_state["players"]): 
-                            game_state["phase"] = "selection"
-                            broadcast("selection_finished")
+                            for player_id, player in game_state["players"].items(): # iterate through each, items helps get player id
+                                player["ready"] = False # unset ready to be reusable for other phases
+                                broadcast(f"set_status:{player_id}: ")
+
+                            # check which phase all the players readied up in
+                            match game_state["phase"]:
+                                case "waiting":
+                                    game_state["phase"] = "selection"
+                                    broadcast("selection_finished") # temporary, dont have selection yet
+                                case "leaderboard":
+                                    game_state["phase"] = "selection"
+                                    broadcast("leaderboard_finished") # temporary, dont have selection yet
 
                         continue # skip other broadcast message
                     # player finished course
@@ -116,7 +126,7 @@ def threaded_client(conn, client_id): # client id is the client who sent
                         # check how many players have finished
                         if finished == len(game_state["players"]):
                             print("all player finished")
-                            game_state["phase"] = "round_finished" # set phase
+                            game_state["phase"] = "leaderboard" # set phase
 
                             # get the smallest number from finish times, and return the key of that finish time (client id)
                             fastest_client_id = min(

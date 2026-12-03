@@ -351,6 +351,9 @@ class Game:
                     self.center_panel.show()
                     self.update_leaderboard(parts[1])
                     self.game_state = "leaderboard"
+                case "leaderboard_finished":
+                    self.center_panel.hide()
+                    self.game_state = "placement" # SWITCH TO SELECTION LATER
 
             # print(self.player_status)
             
@@ -404,8 +407,14 @@ class Game:
                 self.running = False # output: game is no longer running
 
             if event.type == pygame_gui.UI_BUTTON_PRESSED:
-              if event.ui_element == self.ready_button and self.network:
-                    self.network.send(f"ready:{self.client_number}")
+              match event.ui_element:
+                    case self.ready_button:
+                        if self.network:
+                            self.network.send(f"ready:{self.client_number}")
+                    case self.center_panel_next_button:
+                        if self.network:
+                            self.network.send(f"ready:{self.client_number}")
+                
 
     def draw_text(self, text, size, color, x, y):
         font_name = pg.font.match_font('ariel') # get font
