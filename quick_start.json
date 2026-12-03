@@ -1,17 +1,69 @@
  {
-     "button":
+     "panel":
      {
-         "colours":
-         {
-             "normal_border": "Black",
-             "normal_bg": "SlateGray",
-             "normal_text": "White"
-         },
+        "colours":
+        {
+            "normal_border": "#B57E36",
+            "dark_bg": "#D5A362"
+        },
+        
         "misc":
          {
              "shape": "rounded_rectangle",
              "shape_corner_radius": "10",
-             "border_width": "2"
+             "border_width": "3",
+             "shadow_width": "1"
          }
-     }
+     },
+
+    "label":
+    {
+        "colours":
+        {
+            "dark_bg": "#D5A362",
+            "normal_text": "#5F3B0C"
+        },
+
+        "misc":
+        {
+                "shape": "rounded_rectangle",
+                "shape_corner_radius": "10",
+                "border_width": "3",
+                "shadow_width": "1"
+        },
+        
+        "font":
+        {
+            "name": "KG NEXT TO ME",
+            "size": "12",
+
+            "regular_path": "fonts\\KgNextToMeSketched.ttf",
+            "bold_path": "fonts\\KgNextToMeSolid.ttf",
+            "bold": "1"
+        }
+    },
+
+    "button":
+    {
+        "colours":
+        {
+            "normal_border": "Black",
+            "normal_bg": "SlateGray",
+            "normal_text": "Black"
+        },
+
+        "misc":
+        {
+            "shape": "rounded_rectangle",
+            "shape_corner_radius": "10",
+            "border_width": "2"
+        },
+
+        "font":
+        {
+            "name": "KG NEXT TO ME",
+            "size": "10",
+            "bold": "0"
+        }
+    }
  }

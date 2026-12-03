@@ -146,6 +146,14 @@ class Game:
             manager=self.manager
         )
 
+        self.center_panel_next_button = pygame_gui.elements.UIButton(
+            relative_rect=pg.Rect(UI_CENTER_WIDTH/2 - 50, UI_CENTER_HEIGHT - 50, 100, 50),
+            text="next",
+            starting_height=2,
+            manager=self.manager,
+            container=self.center_panel
+            )
+
         self.leaderboard_labels = []
 
         self.center_panel.hide()
