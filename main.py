@@ -141,10 +141,28 @@ class Game:
 
         # CENTER PANEL
         self.center_panel = pygame_gui.elements.UIPanel(
-            relative_rect=pg.Rect(SCREEN_WIDTH/2 - UI_CENTER_WIDTH/2, SCREEN_HEIGHT/2 - UI_CENTER_HEIGHT/2, UI_CENTER_WIDTH, UI_CENTER_HEIGHT),
+            relative_rect=pg.Rect(SCREEN_WIDTH//2 - UI_CENTER_WIDTH//2, SCREEN_HEIGHT//2 - UI_CENTER_HEIGHT//2, UI_CENTER_WIDTH, UI_CENTER_HEIGHT),
             starting_height=1,
             manager=self.manager
         )
+
+        # use floor division to divide better
+
+        self.center_panel_end = (
+            SCREEN_WIDTH // 2 - UI_CENTER_WIDTH // 2,
+            SCREEN_HEIGHT // 2 - UI_CENTER_HEIGHT // 2
+        )
+
+
+        # use "[0]" to get the x value since it will be the same
+        self.center_panel_start = (self.center_panel_end[0], -UI_CENTER_HEIGHT)
+        self.center_panel_move_time = 0.0
+        self.center_panel_move_duration = 0.6
+
+        self.center_panel_hiding = False
+
+        self.center_panel.set_position(self.center_panel_start)
+        self.center_panel.hide()
 
         self.center_panel_next_button = pygame_gui.elements.UIButton(
             relative_rect=pg.Rect(UI_CENTER_WIDTH/2 - 50, UI_CENTER_HEIGHT - 50, 100, 50),
@@ -152,7 +170,7 @@ class Game:
             starting_height=2,
             manager=self.manager,
             container=self.center_panel
-            )
+        )
 
         self.leaderboard_labels = []
 
@@ -342,18 +360,42 @@ class Game:
                 # selection finished
                 case "selection_finished":
                     self.game_state = "placement"
+                    
                 # finished object placed
                 case "finished_placement":
                     self.player.freeze_movement = False
                     self.game_state = "playing"
+                    print("fini place")
+                    pg.time.get_ticks() # reset start time
+
                 # all players finished course : finish times
                 case "all_players_finished":
                     self.center_panel.show()
                     self.update_leaderboard(parts[1])
+
+                    self.center_panel_end = (
+                                SCREEN_WIDTH // 2 - UI_CENTER_WIDTH // 2,
+                                SCREEN_HEIGHT // 2 - UI_CENTER_HEIGHT // 2
+                            )
+                    
+                    self.center_panel_start = (self.center_panel_end[0], -UI_CENTER_HEIGHT)
+
+                    self.center_panel_move_time = 0.0
+
                     self.game_state = "leaderboard"
+
                 case "leaderboard_finished":
-                    self.center_panel.hide()
+                    self.center_panel_start = self.center_panel_end
+                    self.center_panel_end = (self.center_panel_end[0], -UI_CENTER_HEIGHT)
+                    self.center_panel_move_time = 0.0
+                    self.center_panel_hiding = True
                     self.game_state = "placement" # SWITCH TO SELECTION LATER
+
+                    self.player.has_won = False
+                    self.player.respawn()
+                    self.player.freeze_movement = True
+
+
 
             # print(self.player_status)
             
@@ -381,8 +423,26 @@ class Game:
                     self.dt = physics_step # set dt to 1/120
                     self.update() # upd movement and collisions
                     accumulator -= physics_step # subtract time it takes to process
+                    
+                    if self.game_state == "leaderboard" or self.center_panel_hiding:
+                            if self.center_panel_move_time < self.center_panel_move_duration:
+                                self.center_panel_move_time = min(
+                                    self.center_panel_move_time + frame_time,
+                                    self.center_panel_move_duration
+                                )
 
+                                t = self.center_panel_move_time / self.center_panel_move_duration
+                                x = round(self.center_panel_start[0] +
+                                        (self.center_panel_end[0] - self.center_panel_start[0]) * t)
+                                y = round(self.center_panel_start[1] +
+                                        (self.center_panel_end[1] - self.center_panel_start[1]) * t)
+
+                                self.center_panel.set_position((x, y))
                 
+                if self.center_panel_hiding and self.center_panel_move_time >= self.center_panel_move_duration:
+                    self.center_panel.hide()
+                    self.center_panel_hiding = False
+
                 self.manager.update(self.dt)
                 self.draw()
 

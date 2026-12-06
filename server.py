@@ -97,7 +97,7 @@ def threaded_client(conn, client_id): # client id is the client who sent
                                 case "leaderboard":
                                     game_state["phase"] = "selection"
                                     broadcast("leaderboard_finished") # temporary, dont have selection yet
-
+                                    
                         continue # skip other broadcast message
                     # player finished course
                     case "finished":
@@ -157,11 +157,15 @@ def threaded_client(conn, client_id): # client id is the client who sent
                         broadcast(f"player_status:{client_id}:{"finished_placement"}")
 
                         done_placed = 0
-                        for player in game_state["players"].values(): # check if all players are ready
+                        for player in game_state["players"].values(): # check if all players have placed
                             if player["has_placed"]:
                                 done_placed += 1
 
                         if done_placed == len(game_state["players"]): 
+                            for player in game_state["players"].values(): # check if all players have placed
+                                if player["has_placed"]:
+                                    player["has_placed"] = False
+
                             game_state["phase"] = "playing"
                             broadcast("finished_placement")
 

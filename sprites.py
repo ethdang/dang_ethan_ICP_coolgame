@@ -199,11 +199,14 @@ class Player(Sprite):
             # player dances, add anim later
 
         if kill_hits:
-            self.vel = vec(0,0)
-            self.acc = vec(0,0)
-            self.rect.center = self.pos
-            self.pos = self.game.player_spawn * TILESIZE
-            print("die")
+            self.respawn()
+
+    def respawn(self):
+        self.vel = vec(0,0)
+        self.acc = vec(0,0)
+        self.rect.center = self.pos
+        self.pos = self.game.player_spawn * TILESIZE
+
 
 
     def animate(self):
