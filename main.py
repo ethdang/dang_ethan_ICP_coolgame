@@ -360,13 +360,13 @@ class Game:
                 # selection finished
                 case "selection_finished":
                     self.game_state = "placement"
-                    
+
                 # finished object placed
                 case "finished_placement":
                     self.player.freeze_movement = False
                     self.game_state = "playing"
                     print("fini place")
-                    pg.time.get_ticks() # reset start time
+                    self.start_time = pg.time.get_ticks() # reset start time
 
                 # all players finished course : finish times
                 case "all_players_finished":
@@ -407,6 +407,7 @@ class Game:
             accumulator = 0
 
             self.start_time = pg.time.get_ticks()
+            print("Hey")
 
             while self.playing:
                 # limits rendering speed and returns milliseconds since prev frame
