@@ -98,6 +98,7 @@ class Game:
         self.game_state = ""
 
         self.maps = []
+        self.map_previews = []
 
         try: # try to connect to network
             self.network = Network()
@@ -126,7 +127,15 @@ class Game:
             for button, map_file in zip(map_buttons, self.maps):
                 # set each image for button as the map
                 image = pg.image.load(os.path.join(maps_path, map_file)).convert_alpha()
-                button.set_image(pg.transform.scale(image, button.rect.size))
+                self.map_previews.append(
+                    pygame_gui.elements.UIImage(
+                        relative_rect=button.rect.inflate(-8, -8),
+                        image_surface=image,
+                        manager=self.manager,
+                        starting_height=2,
+                        scale_func=pg.transform.scale
+                    )
+                )
 
 
     def setup_ui(self):
@@ -521,7 +530,7 @@ class Game:
                 
 
     def draw_text(self, text, size, color, x, y):
-        font_name = pg.font.match_font('ariel') # get font
+        font_name = pg.font.match_font('KG NEXT TO ME') # get font
         font = pg.font.Font(font_name, size) # set font
         text_surface = font.render(text, True, color)
         text_rect =  text_surface.get_rect()
