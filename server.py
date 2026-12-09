@@ -1,6 +1,10 @@
+import os
+import random
 import socket # socket allows communication over a network
+from collections import Counter
 from _thread import * # thread lets the server have multple clients
 import sys
+from threading import RLock
 
 '''
     Server recieves messages from client and broadcasts to other clients
@@ -34,6 +38,20 @@ next_client_id = 1
 clients = []
 player_data = {}
 finish_times = {}
+map_vote_lock = RLock()
+maps_directory = os.path.join(os.path.dirname(__file__), "_images", "maps") # map folder
+
+# get maps from that folder
+available_maps = sorted(
+    filename
+    for filename in os.listdir(maps_directory)
+    if filename.lower().endswith(".png")
+    and os.path.isfile(os.path.join(maps_directory, filename))
+)
+
+# no maps
+if not available_maps:
+    raise RuntimeError(f"No map PNG files found in {maps_directory}")
 
 
 game_state = {
@@ -44,6 +62,36 @@ game_state = {
     "collected_coins": [],
     "map": []
 }
+
+
+# choose map if voting is complete
+def choose_map_if_voting_complete():
+    players = game_state["players"]
+    if (
+        game_state["phase"] != "voting"
+        or not players
+        or any(player["voted_map"] is None for player in players.values())
+    ):
+        return None
+
+    # get votes for each map
+    votes = Counter(player["voted_map"] for player in players.values())
+
+    # get highest
+    highest_vote_count = max(votes.values())
+
+    # winning maps (in case of tie)
+    winning_maps = [
+        map_name
+        for map_name, vote_count in votes.items()
+        if vote_count == highest_vote_count
+    ]
+
+    # random from winning
+    selected_map = random.choice(winning_maps)
+    game_state["phase"] = "placement"
+    return selected_map
+
 
 def threaded_client(conn, client_id): # client id is the client who sent
     while True:
@@ -77,29 +125,76 @@ def threaded_client(conn, client_id): # client id is the client who sent
 
                 match parts[0]:
                     case "ready":
-                        game_state["players"][client_id]["ready"] = True
-                        broadcast(f"player_ready:{client_id}", exclude=conn)
+                        outgoing = [(f"player_ready:{client_id}", conn)]
+                        with map_vote_lock:
+                            player = game_state["players"].get(client_id)
+                            if player is None or game_state["phase"] not in (
+                                "waiting",
+                                "leaderboard"
+                            ):
+                                continue
 
-                        readied = 0 
-                        for player in game_state["players"].values(): # check if all players are ready
-                            if player["ready"]:
-                                readied += 1
+                            player["ready"] = True
+                            if all(p["ready"] for p in game_state["players"].values()):
+                                for player_id, ready_player in game_state["players"].items():
+                                    ready_player["ready"] = False
+                                    ready_player["voted_map"] = None
+                                    ready_player["finished"] = False
+                                    ready_player["finish_time"] = None
+                                    ready_player["has_placed"] = False
+                                    outgoing.append((f"set_status:{player_id}: ", None))
 
-                        if readied == len(game_state["players"]): 
-                            for player_id, player in game_state["players"].items(): # iterate through each, items helps get player id
-                                player["ready"] = False # unset ready to be reusable for other phases
-                                broadcast(f"set_status:{player_id}: ")
+                                finish_times.clear()
+                                game_state["map"] = random.sample(
+                                    available_maps,
+                                    min(3, len(available_maps))
+                                )
+                                game_state["phase"] = "voting"
+                                outgoing.extend([
+                                    (f"map_options:{','.join(game_state['map'])}", None),
+                                    ("map_voting_started", None),
+                                    (f"vote_progress:0:{len(game_state['players'])}", None)
+                                ])
 
-                            # check which phase all the players readied up in
-                            match game_state["phase"]:
-                                case "waiting":
-                                    game_state["phase"] = "selection"
-                                    broadcast("selection_finished") # temporary, dont have selection yet
-                                case "leaderboard":
-                                    game_state["phase"] = "selection"
-                                    broadcast("leaderboard_finished") # temporary, dont have selection yet
-
+                        for outgoing_message, excluded_client in outgoing:
+                            broadcast(outgoing_message, exclude=excluded_client)
                         continue # skip other broadcast message
+                    case "vote" if len(parts) == 3:
+                        with map_vote_lock: # make sure only one vote signal is handled at a time
+                            player = game_state["players"].get(client_id)
+
+                            # confirm that the player is real
+                            if (
+                                player is None
+                                or game_state["phase"] != "voting"
+                                or parts[2] not in game_state["map"]
+                                or player["voted_map"] is not None
+                            ):
+                                continue
+                            # get voted map
+                            player["voted_map"] = parts[2]
+
+                            # update votes
+                            votes_received = sum(
+                                1 for current_player in game_state["players"].values()
+                                if current_player["voted_map"] is not None
+                            )
+
+                            # update voter count
+                            voter_count = len(game_state["players"])
+
+                            # get selected map if voting is done
+                            selected_map = choose_map_if_voting_complete()
+
+                        # update clients for voter count
+                        broadcast(f"vote_progress:{votes_received}:{voter_count}")
+
+                        # if we have a selected map, send out the selected map
+                        if selected_map is not None:
+                            broadcast(f"map_selected:{selected_map}")
+                        continue
+                    case "map_options" | "map_voting_started" | "vote_progress" | "map_selected":
+                        continue
                     # player finished course
                     case "finished":
                         finish_time = float(parts[2])
@@ -188,8 +283,24 @@ def threaded_client(conn, client_id): # client id is the client who sent
             print(f"Client {client_id} error:", error)
             break
     # remove data for the client that disconnected
-    if client_id in game_state["players"]:
-        del game_state["players"][client_id]
+    with map_vote_lock:
+        game_state["players"].pop(client_id, None)
+        votes_received = sum(
+            1 for player in game_state["players"].values()
+            if player["voted_map"] is not None
+        )
+        voter_count = len(game_state["players"])
+        if not voter_count and game_state["phase"] == "voting":
+            game_state["phase"] = "waiting"
+            game_state["map"] = []
+            selected_map = None
+        else:
+            selected_map = choose_map_if_voting_complete()
+
+    if voter_count and game_state["phase"] == "voting":
+        broadcast(f"vote_progress:{votes_received}:{voter_count}")
+    if selected_map is not None:
+        broadcast(f"map_selected:{selected_map}")
 
     print(f"{client_id} lost connection")
 
@@ -209,26 +320,43 @@ def broadcast(message, exclude=None):
 while True:
     conn, addr = s.accept() # wait for client
     print("Connected to:", addr)
-    client_id = next_client_id # set client id to be +1 from previous
-    next_client_id += 1
+    with map_vote_lock:
+        client_id = next_client_id # set client id to be +1 from previous
+        next_client_id += 1
 
-    clients.append(conn)
-    # add empty player data to new player
-    game_state["players"][client_id] = {
-        "ready": False,
-        "finished": False,
-        "finish_time": None,
-        "score" : 0,
-        "has_placed": False, # has the player placed their object yet
-        "voted_map": None
-    }
+        clients.append(conn)
+        # add empty player data to new player
+        game_state["players"][client_id] = {
+            "ready": False,
+            "finished": False,
+            "finish_time": None,
+            "score" : 0,
+            "has_placed": False, # has the player placed their object yet
+            "voted_map": None
+        }
 
     conn.sendall((str(client_id) + "\n").encode())
     for existing_client_id in range(1, client_id):
         conn.sendall((f"player_joined:{existing_client_id}\n").encode())
         conn.sendall((f"player_status:{client_id}:{" "}\n").encode())
+    voting_progress_message = None
+    with map_vote_lock:
+        if game_state["phase"] == "voting":
+            conn.sendall(
+                (f"map_options:{','.join(game_state['map'])}\n").encode()
+            )
+            votes_received = sum(
+                1 for player in game_state["players"].values()
+                if player["voted_map"] is not None
+            )
+            conn.sendall(b"map_voting_started\n")
+            voting_progress_message = (
+                f"vote_progress:{votes_received}:{len(game_state['players'])}"
+            )
     broadcast(f"player_joined:{client_id}")
     broadcast(f"player_status:{client_id}:{" "}")
+    if voting_progress_message is not None:
+        broadcast(voting_progress_message)
 
     # start client thread
     start_new_thread(threaded_client, (conn, client_id))

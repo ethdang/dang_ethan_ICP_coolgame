@@ -7,7 +7,6 @@
 import pygame as pg
 import pygame_gui # pygame ui
 import os as os
-import random as random_module
 # import sprites so we can access our sprites
 from sprites import *
 # import settings so we can access our settings and use MODULARITY
@@ -99,6 +98,10 @@ class Game:
 
         self.maps = []
         self.map_previews = []
+        self.map_vote_buttons = []
+        self.has_voted = False
+        self.votes_received = 0
+        self.voter_count = 0
 
         try: # try to connect to network
             self.network = Network()
@@ -109,33 +112,6 @@ class Game:
             self.client_number = None
 
         self.setup_ui()
-        self.get_maps()
-
-
-    def get_maps(self):
-        maps_path = "_images/maps"
-        items = os.listdir(maps_path) # get all the items from the maps folder
-
-        files = [f for f in items if os.path.isfile(os.path.join(maps_path, f))] # populate files folder
-
-        # sample random list id from files, get minimum of 3 maps
-        self.maps = random_module.sample(files, min(3, len(files)))
-
-        if len(self.maps) >= 3:
-            # convert map vote buttons into list
-            map_buttons = (self.map_vote_1, self.map_vote_2, self.map_vote_3)
-            for button, map_file in zip(map_buttons, self.maps):
-                # set each image for button as the map
-                image = pg.image.load(os.path.join(maps_path, map_file)).convert_alpha()
-                self.map_previews.append(
-                    pygame_gui.elements.UIImage(
-                        relative_rect=button.rect.inflate(-8, -8),
-                        image_surface=image,
-                        manager=self.manager,
-                        starting_height=2,
-                        scale_func=pg.transform.scale
-                    )
-                )
 
 
     def setup_ui(self):
@@ -185,19 +161,26 @@ class Game:
 
         self.map_vote_1 = pygame_gui.elements.UIButton(
             relative_rect=pg.Rect(map_vote_start_x, map_vote_y, map_vote_width, map_vote_height),
-            text='ready up',
+            text='',
             manager=self.manager
         )
         self.map_vote_2 = pygame_gui.elements.UIButton(
             relative_rect=pg.Rect(map_vote_start_x + map_vote_width + map_vote_gap, map_vote_y, map_vote_width, map_vote_height),
-            text='ready up',
+            text='',
             manager=self.manager
         )
         self.map_vote_3 = pygame_gui.elements.UIButton(
             relative_rect=pg.Rect(map_vote_start_x + 2 * (map_vote_width + map_vote_gap), map_vote_y, map_vote_width, map_vote_height),
-            text='ready up',
+            text='',
             manager=self.manager
         )
+        self.map_vote_buttons = (
+            self.map_vote_1,
+            self.map_vote_2,
+            self.map_vote_3
+        )
+        for button in self.map_vote_buttons:
+            button.hide()
 
         # use floor division to divide better
 
@@ -228,6 +211,70 @@ class Game:
         self.leaderboard_labels = []
 
         self.center_panel.hide()
+
+    def show_map_options(self, map_names):
+        maps_path = os.path.join(self.game_dir, "_images", "maps")
+        for preview in self.map_previews:
+            preview.kill()
+        self.map_previews.clear()
+        self.maps = []
+
+        for button in self.map_vote_buttons:
+            button.hide()
+            button.enable()
+            button.set_text("")
+
+        valid_map_names = []
+        for map_name in map_names[:len(self.map_vote_buttons)]:
+            if os.path.basename(map_name) != map_name or not map_name.lower().endswith(".png"):
+                print(f"Ignoring invalid map filename from server: {map_name}")
+                continue
+
+            image_path = os.path.join(maps_path, map_name)
+            if not os.path.isfile(image_path):
+                print(f"Map file sent by server does not exist: {image_path}")
+                continue
+
+            valid_map_names.append(map_name)
+
+        self.maps = valid_map_names
+        for button, map_name in zip(self.map_vote_buttons, self.maps):
+            image_path = os.path.join(maps_path, map_name)
+            image = pg.image.load(image_path).convert_alpha()
+            button.show()
+            self.map_previews.append(
+                pygame_gui.elements.UIImage(
+                    relative_rect=button.rect.inflate(-8, -8),
+                    image_surface=image,
+                    manager=self.manager,
+                    starting_height=2,
+                    scale_func=pg.transform.scale
+                )
+            )
+
+    def start_map_voting(self):
+        was_leaderboard = self.game_state == "leaderboard"
+        self.has_voted = False
+        self.votes_received = 0
+        self.voter_count = len(self.loaded_players) or 1
+        self.game_state = "voting"
+        self.ready_button.hide()
+
+        for index, button in enumerate(self.map_vote_buttons):
+            if index < len(self.maps):
+                button.show()
+                button.enable()
+            else:
+                button.hide()
+        return was_leaderboard
+
+    def hide_map_voting(self):
+        for button in self.map_vote_buttons:
+            button.hide()
+            button.enable()
+        for preview in self.map_previews:
+            preview.kill()
+        self.map_previews.clear()
 
     # ai: efficient way to have multiple text label things for the leaderboard?
     # (gpt-6-luna)
@@ -288,10 +335,16 @@ class Game:
                 self.high_score = 0 # set highscore to 0 if not found
                 print("high score set to 0")
 
-    def new(self): # when we create or start up a new game
+    def new(self, map_file="_images/maps/maps_v3.png"): # when we create or start up a new game,
+        # use default map for title screen
         self.game_state = "menu" # set game state to menu 
+        remote_player_ids = [
+            player_id
+            for player_id in self.loaded_players
+            if player_id != self.client_number
+        ]
 
-        self.load_data("_images/maps/maps_v3.png")
+        self.load_data(map_file)
         self.all_sprites = pg.sprite.Group() # group all sprites
         self.all_mobs = pg.sprite.Group() # group all mob
         
@@ -317,7 +370,7 @@ class Game:
                 elif tile == "K": # kill tile
                     KillTile(self, pos)
                 elif tile == "W": # win/goal tile
-                    WinTile(self, pos, "dirt.png")
+                    WinTile(self, pos, "win_tile.png")
                 elif tile == "C":
                     pass
                     # Collectable(self, col, row, BLUE, 'coin', 1)
@@ -333,6 +386,11 @@ class Game:
                     self.player_spawn = vec(pos) # set player spawn for respawns
                     # add client id and player to loaded players dict
                     self.loaded_players[self.client_number] = self.player
+
+        for remote_player_id in remote_player_ids:
+            self.loaded_players[remote_player_id] = Player(
+                self, self.player_spawn, remote=True
+            )
 
         MouseTile(self)
 
@@ -403,6 +461,32 @@ class Game:
                 # set status : player : new status
                 case "set_status" if len(parts) == 3:
                     self.player_status[int(parts[1])] = parts[2]
+                # server-selected map candidates for this voting round
+                case "map_options" if len(parts) == 2:
+                    self.show_map_options(parts[1].split(","))
+                case "map_voting_started":
+                    was_leaderboard = self.start_map_voting()
+                    if was_leaderboard:
+                        self.center_panel_start = self.center_panel_end
+                        self.center_panel_end = (
+                            self.center_panel_end[0],
+                            -UI_CENTER_HEIGHT
+                        )
+                        self.center_panel_move_time = 0.0
+                        self.center_panel_hiding = True
+                case "vote_progress" if len(parts) == 3:
+                    self.votes_received = int(parts[1])
+                    self.voter_count = int(parts[2])
+                case "map_selected" if len(parts) == 2:
+                    if parts[1] not in self.maps:
+                        print(f"Server selected an unknown map: {parts[1]}")
+                        continue
+
+                    self.hide_map_voting()
+                    self.new(os.path.join("_images", "maps", parts[1]))
+                    self.game_state = "placement"
+                    self.player.freeze_movement = True
+                    self.start_time = pg.time.get_ticks()
 
                 # 3 PHASES: Object selection, placement of object, completion of course
 
@@ -520,6 +604,23 @@ class Game:
                 self.running = False # output: game is no longer running
 
             if event.type == pygame_gui.UI_BUTTON_PRESSED:
+              if event.ui_element in self.map_vote_buttons:
+                    if (
+                        self.game_state == "voting"
+                        and not self.has_voted
+                        and self.network
+                    ):
+                        # get map index based on the button we pressed
+                        map_index = self.map_vote_buttons.index(event.ui_element)
+                        if map_index < len(self.maps): # make sure it is within bounds
+                            self.network.send(
+                                f"vote:{self.client_number}:{self.maps[map_index]}"
+                            ) # send vote
+                            self.has_voted = True
+                            for button in self.map_vote_buttons: # disable all buttons (no more vote)
+                                button.disable()
+                    continue
+
               match event.ui_element:
                     case self.ready_button:
                         if self.network:
@@ -568,6 +669,10 @@ class Game:
         match self.game_state:
             case "selection":
                 self.status_label.set_text("Selection phase")
+            case "voting":
+                self.status_label.set_text(
+                    f"Voting: {self.votes_received}/{self.voter_count}"
+                )
             case "placement":
                 self.status_label.set_text("Placement phase")
             case "playing":
