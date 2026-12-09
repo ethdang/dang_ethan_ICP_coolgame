@@ -55,7 +55,7 @@ if not available_maps:
 
 
 game_state = {
-    "phase": "waiting",  # waiting (initial waiting), selection, playing, finished, leaderboard
+    "phase": "waiting",  # waiting, voting, placement, playing, leaderboard
     "level": 1,
     "players": {},
     "walls": [],
@@ -136,6 +136,7 @@ def threaded_client(conn, client_id): # client id is the client who sent
 
                             player["ready"] = True
                             if all(p["ready"] for p in game_state["players"].values()):
+                                phase_before_ready = game_state["phase"]
                                 for player_id, ready_player in game_state["players"].items():
                                     ready_player["ready"] = False
                                     ready_player["voted_map"] = None
@@ -145,16 +146,20 @@ def threaded_client(conn, client_id): # client id is the client who sent
                                     outgoing.append((f"set_status:{player_id}: ", None))
 
                                 finish_times.clear()
-                                game_state["map"] = random.sample(
-                                    available_maps,
-                                    min(3, len(available_maps))
-                                )
-                                game_state["phase"] = "voting"
-                                outgoing.extend([
-                                    (f"map_options:{','.join(game_state['map'])}", None),
-                                    ("map_voting_started", None),
-                                    (f"vote_progress:0:{len(game_state['players'])}", None)
-                                ])
+                                if phase_before_ready == "waiting":
+                                    game_state["map"] = random.sample(
+                                        available_maps,
+                                        min(3, len(available_maps))
+                                    )
+                                    game_state["phase"] = "voting"
+                                    outgoing.extend([
+                                        (f"map_options:{','.join(game_state['map'])}", None),
+                                        ("map_voting_started", None),
+                                        (f"vote_progress:0:{len(game_state['players'])}", None)
+                                    ])
+                                else:
+                                    game_state["phase"] = "placement"
+                                    outgoing.append(("leaderboard_finished", None))
 
                         for outgoing_message, excluded_client in outgoing:
                             broadcast(outgoing_message, exclude=excluded_client)

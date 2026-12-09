@@ -253,7 +253,6 @@ class Game:
             )
 
     def start_map_voting(self):
-        was_leaderboard = self.game_state == "leaderboard"
         self.has_voted = False
         self.votes_received = 0
         self.voter_count = len(self.loaded_players) or 1
@@ -266,7 +265,6 @@ class Game:
                 button.enable()
             else:
                 button.hide()
-        return was_leaderboard
 
     def hide_map_voting(self):
         for button in self.map_vote_buttons:
@@ -465,15 +463,7 @@ class Game:
                 case "map_options" if len(parts) == 2:
                     self.show_map_options(parts[1].split(","))
                 case "map_voting_started":
-                    was_leaderboard = self.start_map_voting()
-                    if was_leaderboard:
-                        self.center_panel_start = self.center_panel_end
-                        self.center_panel_end = (
-                            self.center_panel_end[0],
-                            -UI_CENTER_HEIGHT
-                        )
-                        self.center_panel_move_time = 0.0
-                        self.center_panel_hiding = True
+                    self.start_map_voting()
                 case "vote_progress" if len(parts) == 3:
                     self.votes_received = int(parts[1])
                     self.voter_count = int(parts[2])
