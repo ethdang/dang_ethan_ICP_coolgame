@@ -6,7 +6,8 @@
 # import pygame because we are making a game; use pg so it's easier to access
 import pygame as pg
 import pygame_gui # pygame ui
-from os import path
+import os as os
+import random as random_module
 # import sprites so we can access our sprites
 from sprites import *
 # import settings so we can access our settings and use MODULARITY
@@ -96,6 +97,8 @@ class Game:
 
         self.game_state = ""
 
+        self.maps = []
+
         try: # try to connect to network
             self.network = Network()
             self.client_number = self.network.id
@@ -104,7 +107,27 @@ class Game:
             self.network = None
             self.client_number = None
 
-        self.setup_ui() # ui is wip
+        self.setup_ui()
+        self.get_maps()
+
+
+    def get_maps(self):
+        maps_path = "_images/maps"
+        items = os.listdir(maps_path) # get all the items from the maps folder
+
+        files = [f for f in items if os.path.isfile(os.path.join(maps_path, f))] # populate files folder
+
+        # sample random list id from files, get minimum of 3 maps
+        self.maps = random_module.sample(files, min(3, len(files)))
+
+        if len(self.maps) >= 3:
+            # convert map vote buttons into list
+            map_buttons = (self.map_vote_1, self.map_vote_2, self.map_vote_3)
+            for button, map_file in zip(map_buttons, self.maps):
+                # set each image for button as the map
+                image = pg.image.load(os.path.join(maps_path, map_file)).convert_alpha()
+                button.set_image(pg.transform.scale(image, button.rect.size))
+
 
     def setup_ui(self):
         # set ui manager
@@ -116,7 +139,6 @@ class Game:
             text='ready up',
             manager=self.manager
             )
-
         
         # INFO PANEL
         self.info_panel = pygame_gui.elements.UIPanel(
@@ -143,6 +165,28 @@ class Game:
         self.center_panel = pygame_gui.elements.UIPanel(
             relative_rect=pg.Rect(SCREEN_WIDTH//2 - UI_CENTER_WIDTH//2, SCREEN_HEIGHT//2 - UI_CENTER_HEIGHT//2, UI_CENTER_WIDTH, UI_CENTER_HEIGHT),
             starting_height=1,
+            manager=self.manager
+        )
+
+        map_vote_width = 220
+        map_vote_height = 220
+        map_vote_gap = 20
+        map_vote_start_x = (SCREEN_WIDTH - (3 * map_vote_width + 2 * map_vote_gap)) // 2
+        map_vote_y = (SCREEN_HEIGHT - map_vote_height) // 2
+
+        self.map_vote_1 = pygame_gui.elements.UIButton(
+            relative_rect=pg.Rect(map_vote_start_x, map_vote_y, map_vote_width, map_vote_height),
+            text='ready up',
+            manager=self.manager
+        )
+        self.map_vote_2 = pygame_gui.elements.UIButton(
+            relative_rect=pg.Rect(map_vote_start_x + map_vote_width + map_vote_gap, map_vote_y, map_vote_width, map_vote_height),
+            text='ready up',
+            manager=self.manager
+        )
+        self.map_vote_3 = pygame_gui.elements.UIButton(
+            relative_rect=pg.Rect(map_vote_start_x + 2 * (map_vote_width + map_vote_gap), map_vote_y, map_vote_width, map_vote_height),
+            text='ready up',
             manager=self.manager
         )
 
@@ -238,7 +282,7 @@ class Game:
     def new(self): # when we create or start up a new game
         self.game_state = "menu" # set game state to menu 
 
-        self.load_data("_images/maps_v3.png")
+        self.load_data("_images/maps/maps_v3.png")
         self.all_sprites = pg.sprite.Group() # group all sprites
         self.all_mobs = pg.sprite.Group() # group all mob
         
@@ -407,7 +451,6 @@ class Game:
             accumulator = 0
 
             self.start_time = pg.time.get_ticks()
-            print("Hey")
 
             while self.playing:
                 # limits rendering speed and returns milliseconds since prev frame

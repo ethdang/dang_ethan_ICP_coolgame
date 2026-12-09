@@ -41,7 +41,8 @@ game_state = {
     "level": 1,
     "players": {},
     "walls": [],
-    "collected_coins": []
+    "collected_coins": [],
+    "map": []
 }
 
 def threaded_client(conn, client_id): # client id is the client who sent
@@ -125,7 +126,6 @@ def threaded_client(conn, client_id): # client id is the client who sent
 
                         # check how many players have finished
                         if finished == len(game_state["players"]):
-                            print("all player finished")
                             game_state["phase"] = "leaderboard" # set phase
 
                             # get the smallest number from finish times, and return the key of that finish time (client id)
@@ -219,7 +219,8 @@ while True:
         "finished": False,
         "finish_time": None,
         "score" : 0,
-        "has_placed": False # has the player placed their object yet
+        "has_placed": False, # has the player placed their object yet
+        "voted_map": None
     }
 
     conn.sendall((str(client_id) + "\n").encode())

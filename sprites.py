@@ -208,7 +208,6 @@ class Player(Sprite):
         self.pos = self.game.player_spawn * TILESIZE
 
 
-
     def animate(self):
         # use the time element to get now
         if (self.state == "idle"):
