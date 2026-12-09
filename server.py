@@ -1,10 +1,14 @@
 import os
 import random
+import math
 import socket # socket allows communication over a network
+import time
 from collections import Counter
 from _thread import * # thread lets the server have multple clients
 import sys
 from threading import RLock
+
+ROUND_TIME_LIMIT = 120
 
 '''
     Server recieves messages from client and broadcasts to other clients
@@ -60,7 +64,8 @@ game_state = {
     "players": {},
     "walls": [],
     "collected_coins": [],
-    "map": []
+    "map": [],
+    "round_started_at": None
 }
 
 
@@ -91,6 +96,99 @@ def choose_map_if_voting_complete():
     selected_map = random.choice(winning_maps)
     game_state["phase"] = "placement"
     return selected_map
+
+
+def record_player_finish(client_id, finish_time, conn):
+    outgoing = []
+    with map_vote_lock:
+        player = game_state["players"].get(client_id)
+        if (
+            player is None
+            or game_state["phase"] != "playing"
+            or player["finished"]
+        ):
+            return outgoing
+
+        player["finished"] = True
+        player["finish_time"] = finish_time
+        player["score"] += 1
+        finish_times[client_id] = finish_time
+        outgoing.append((f"player_finished:{client_id}:{finish_time}", conn))
+
+        players = game_state["players"]
+        if all(current_player["finished"] for current_player in players.values()):
+            game_state["phase"] = "leaderboard"
+            game_state["round_started_at"] = None
+            fastest_client_id = min(
+                players,
+                key=lambda player_id: players[player_id]["finish_time"]
+            )
+            players[fastest_client_id]["score"] += 1
+            leaderboard = ",".join(
+                f"{player_id}={current_player['finish_time']}"
+                for player_id, current_player in players.items()
+            )
+            outgoing.append((f"all_players_finished:{leaderboard}", None))
+
+            for player_id, finished_player in players.items():
+                outgoing.append(
+                    (f"updated_score:{player_id}:{finished_player['score']}", None)
+                )
+                outgoing.append((f"player_status:{player_id}:finished", None))
+                finished_player["finished"] = False
+
+    return outgoing
+
+
+def end_round_after_timeout(client_id):
+    outgoing = []
+    with map_vote_lock:
+        player = game_state["players"].get(client_id)
+        round_started_at = game_state["round_started_at"]
+        if (
+            player is None
+            or game_state["phase"] != "playing"
+            or round_started_at is None
+            or time.monotonic() - round_started_at < ROUND_TIME_LIMIT
+        ):
+            return outgoing
+
+        game_state["phase"] = "leaderboard"
+        game_state["round_started_at"] = None
+        players = game_state["players"]
+        finishers = [
+            player_id
+            for player_id, current_player in players.items()
+            if current_player["finished"]
+        ]
+
+        for player_id, current_player in players.items():
+            if not current_player["finished"]:
+                current_player["finished"] = True
+                current_player["finish_time"] = float(ROUND_TIME_LIMIT)
+                finish_times[player_id] = float(ROUND_TIME_LIMIT)
+
+        if finishers:
+            fastest_client_id = min(
+                finishers,
+                key=lambda player_id: players[player_id]["finish_time"]
+            )
+            players[fastest_client_id]["score"] += 1
+
+        leaderboard = ",".join(
+            f"{player_id}={current_player['finish_time']}"
+            for player_id, current_player in players.items()
+        )
+        outgoing.append((f"all_players_finished:{leaderboard}", None))
+
+        for player_id, finished_player in players.items():
+            outgoing.append(
+                (f"updated_score:{player_id}:{finished_player['score']}", None)
+            )
+            outgoing.append((f"player_status:{player_id}:finished", None))
+            finished_player["finished"] = False
+
+    return outgoing
 
 
 def threaded_client(conn, client_id): # client id is the client who sent
@@ -202,58 +300,26 @@ def threaded_client(conn, client_id): # client id is the client who sent
                         continue
                     # player finished course
                     case "finished":
-                        finish_time = float(parts[2])
-
-                        # if we already have a player finished, skip
-                        if game_state["players"][client_id]["finished"]:
+                        try:
+                            finish_time = float(parts[2])
+                        except (IndexError, ValueError):
+                            continue
+                        if not math.isfinite(finish_time) or finish_time < 0:
                             continue
 
-
-                        game_state["players"][client_id]["finished"] = True
-                        game_state["players"][client_id]["finish_time"] = finish_time
-
-                        finish_times[client_id] = finish_time
-
-                        broadcast(f"player_finished:{client_id}:{finish_time}", exclude=conn)
-
-                        game_state["players"][client_id]["score"] += 1
-
-                        # easier way to count how many players have finished
-                        finished = sum(
-                            1 for player in game_state["players"].values()
-                            if player["finished"]
-                        )
-
-                        # check how many players have finished
-                        if finished == len(game_state["players"]):
-                            game_state["phase"] = "leaderboard" # set phase
-
-                            # get the smallest number from finish times, and return the key of that finish time (client id)
-                            fastest_client_id = min(
-                                finish_times,
-                                key=finish_times.get
-                            )
-
-                            # increase score of fastest player
-                            game_state["players"][fastest_client_id]["score"] += 1
-
-                            # create a string in the format of "1=67,2=32"
-                            # this does NOT sort the leaderboard by fastest to slowest time
-                            leaderboard = ",".join(
-                                f"{player_id}={player_time}"
-                                for player_id, player_time in finish_times.items()
-                            )
-
-                            broadcast(f"all_players_finished:{leaderboard}")
-
-                            for player_id, player in game_state["players"].items(): # items() gets item in dict
-                                # send the scores for each player
-                                broadcast(f"updated_score:{player_id}:{player['score']}")
-                                broadcast(f"player_status:{player_id}:{"finished"}")
-
-                                game_state["players"][player_id]["finished"] = False
-                        
+                        for outgoing_message, excluded_client in record_player_finish(
+                            client_id,
+                            finish_time,
+                            conn
+                        ):
+                            broadcast(outgoing_message, exclude=excluded_client)
                         continue # skip other broadcast message
+                    case "override_end" if len(parts) == 2:
+                        for outgoing_message, excluded_client in end_round_after_timeout(
+                            client_id
+                        ):
+                            broadcast(outgoing_message, exclude=excluded_client)
+                        continue
 
                     case "placed":
                         game_state["players"][client_id]["has_placed"] = True
@@ -270,6 +336,7 @@ def threaded_client(conn, client_id): # client id is the client who sent
                                     player["has_placed"] = False
 
                             game_state["phase"] = "playing"
+                            game_state["round_started_at"] = time.monotonic()
                             broadcast("finished_placement")
 
                         # dont continue because we still want the wall to be placed

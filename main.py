@@ -81,6 +81,7 @@ class Game:
         self.clock = pg.time.Clock() # add clock
         self.start_time = 0
         self.current_time = 0
+        self.override_end_sent = False
 
         self.high_score = 0 # store high score
         self.score = 0 # score current score
@@ -342,6 +343,7 @@ class Game:
             if player_id != self.client_number
         ]
 
+        self.override_end_sent = False
         self.load_data(map_file)
         self.all_sprites = pg.sprite.Group() # group all sprites
         self.all_mobs = pg.sprite.Group() # group all mob
@@ -492,6 +494,7 @@ class Game:
                 case "finished_placement":
                     self.player.freeze_movement = False
                     self.game_state = "playing"
+                    self.override_end_sent = False
                     print("fini place")
                     self.start_time = pg.time.get_ticks() # reset start time
 
@@ -547,6 +550,14 @@ class Game:
                 # while there is enough time for a physics step
                 while accumulator >= physics_step:
                     self.current_time = round((pg.time.get_ticks() - self.start_time)/1000, 2)
+                    if (
+                        self.game_state == "playing"
+                        and self.current_time >= 120 # 2 minutes
+                        and self.network
+                        and not self.override_end_sent
+                    ):
+                        self.network.send(f"override_end:{self.client_number}")
+                        self.override_end_sent = True
                     self.dt = physics_step # set dt to 1/120
                     self.update() # upd movement and collisions
                     accumulator -= physics_step # subtract time it takes to process
