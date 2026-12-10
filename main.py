@@ -209,9 +209,111 @@ class Game:
             container=self.center_panel
         )
 
+        self.leaderboard_title = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(20, 10, UI_CENTER_WIDTH - 40, 45),
+            text="Leaderboard",
+            manager=self.manager,
+            container=self.center_panel
+        )
+
         self.leaderboard_labels = []
 
         self.center_panel.hide()
+
+        # START MENU
+        menu_width = 700
+        menu_height = 600
+        menu_x = (SCREEN_WIDTH - menu_width) // 2
+        menu_y = (SCREEN_HEIGHT - menu_height) // 2
+        self.menu_panel = pygame_gui.elements.UIPanel(
+            relative_rect=pg.Rect(menu_x, menu_y, menu_width, menu_height),
+            starting_height=2,
+            manager=self.manager
+        )
+
+        self.menu_title_label = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(40, 25, menu_width - 80, 60),
+            text="Game Lobby",
+            manager=self.manager,
+            container=self.menu_panel
+        )
+
+        self.lobby_players_title = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(60, 110, menu_width - 120, 35),
+            text="Players in lobby",
+            manager=self.manager,
+            container=self.menu_panel
+        )
+
+        self.lobby_player_labels = []
+        for player_index in range(8):
+            self.lobby_player_labels.append(
+                pygame_gui.elements.UILabel(
+                    relative_rect=pg.Rect(80, 155 + player_index * 38, menu_width - 160, 34),
+                    text=f"Player {player_index + 1}: waiting...",
+                    manager=self.manager,
+                    container=self.menu_panel
+                )
+            )
+
+        self.menu_start_button = pygame_gui.elements.UIButton(
+            relative_rect=pg.Rect((menu_width - 220) // 2, 500, 220, 55),
+            text="Start",
+            manager=self.manager,
+            container=self.menu_panel
+        )
+        self.menu_panel.hide()
+
+        # WIN SCREEN LAYOUT
+        win_width = 700
+        win_height = 600
+        win_x = (SCREEN_WIDTH - win_width) // 2
+        win_y = (SCREEN_HEIGHT - win_height) // 2
+        self.win_panel = pygame_gui.elements.UIPanel(
+            relative_rect=pg.Rect(win_x, win_y, win_width, win_height),
+            starting_height=3,
+            manager=self.manager
+        )
+
+        self.win_title_label = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(40, 25, win_width - 80, 60),
+            text="Round Over!",
+            manager=self.manager,
+            container=self.win_panel
+        )
+
+        self.winner_label = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(60, 100, win_width - 120, 45),
+            text="Winner: ",
+            manager=self.manager,
+            container=self.win_panel
+        )
+
+        self.win_standings_title = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(60, 165, win_width - 120, 35),
+            text="Final Standings",
+            manager=self.manager,
+            container=self.win_panel
+        )
+
+        self.win_standing_labels = []
+        for player_index in range(8):
+            self.win_standing_labels.append(
+                pygame_gui.elements.UILabel(
+                    relative_rect=pg.Rect(80, 210 + player_index * 35, win_width - 160, 32),
+                    text=f"{player_index + 1}. ",
+                    manager=self.manager,
+                    container=self.win_panel
+                )
+            )
+
+        self.win_continue_button = pygame_gui.elements.UIButton(
+            relative_rect=pg.Rect((win_width - 220) // 2, 510, 220, 55),
+            text="Continue",
+            manager=self.manager,
+            container=self.win_panel
+        )
+        self.win_panel.hide()
 
     def show_map_options(self, map_names):
         maps_path = os.path.join(self.game_dir, "_images", "maps")
@@ -296,7 +398,7 @@ class Game:
         while len(self.leaderboard_labels) < len(rows): # repeat until we have populated enough rows
             i = len(self.leaderboard_labels) # simplify
             self.leaderboard_labels.append(pygame_gui.elements.UILabel(
-                relative_rect=pg.Rect(20, 30 + i * 32, UI_CENTER_WIDTH - 40, 28), # set posiition
+                relative_rect=pg.Rect(20, 65 + i * 32, UI_CENTER_WIDTH - 40, 28), # set posiition
                 text="",
                 manager=self.manager,
                 container=self.center_panel
