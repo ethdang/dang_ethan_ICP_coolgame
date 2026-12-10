@@ -3,6 +3,12 @@ import pygame as pg
 ######### game #########
 FPS = 120
 PHYSICS_UPDATE_RATE = 60
+POINTS_PER_FINISH = 1
+POINTS_PER_FINISHED_FIRST = 2
+POINTS_PER_ONLY_FINISHER = 3
+POINTS_TO_WIN = 10
+
+ROUND_TIME_LIMIT = 120
 
 ######### visuals #########
 TILESIZE = 32
