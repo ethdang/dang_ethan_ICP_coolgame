@@ -125,6 +125,7 @@ class Game:
             text='ready up',
             manager=self.manager
             )
+        self.ready_button.hide()
         
         # INFO PANEL
         self.info_panel = pygame_gui.elements.UIPanel(
@@ -246,7 +247,7 @@ class Game:
         )
 
         self.lobby_player_labels = []
-        for player_index in range(8):
+        for player_index in range(8): # max of 8
             self.lobby_player_labels.append(
                 pygame_gui.elements.UILabel(
                     relative_rect=pg.Rect(80, 155 + player_index * 38, menu_width - 160, 34),
@@ -267,7 +268,7 @@ class Game:
         # WIN SCREEN LAYOUT
         win_width = 700
         win_height = 600
-        win_x = (SCREEN_WIDTH - win_width) // 2
+        win_x = (SCREEN_WIDTH - win_width) // 2 # safer division
         win_y = (SCREEN_HEIGHT - win_height) // 2
         self.win_panel = pygame_gui.elements.UIPanel(
             relative_rect=pg.Rect(win_x, win_y, win_width, win_height),
@@ -297,7 +298,7 @@ class Game:
         )
 
         self.win_standing_labels = []
-        for player_index in range(8):
+        for player_index in range(8): # mamximum of 8
             self.win_standing_labels.append(
                 pygame_gui.elements.UILabel(
                     relative_rect=pg.Rect(80, 210 + player_index * 35, win_width - 160, 32),
@@ -316,19 +317,19 @@ class Game:
         self.win_panel.hide()
 
     def show_map_options(self, map_names):
-        maps_path = os.path.join(self.game_dir, "_images", "maps")
+        maps_path = os.path.join(self.game_dir, "_images", "maps") # get the maps
         for preview in self.map_previews:
-            preview.kill()
-        self.map_previews.clear()
+            preview.kill() # kill the current map previews
+        self.map_previews.clear() # clear the list
         self.maps = []
 
-        for button in self.map_vote_buttons:
+        for button in self.map_vote_buttons: # reset each button
             button.hide()
             button.enable()
             button.set_text("")
 
         valid_map_names = []
-        for map_name in map_names[:len(self.map_vote_buttons)]:
+        for map_name in map_names[:len(self.map_vote_buttons)]: # make sure it is a .png file
             if os.path.basename(map_name) != map_name or not map_name.lower().endswith(".png"):
                 print(f"Ignoring invalid map filename from server: {map_name}")
                 continue
@@ -338,7 +339,7 @@ class Game:
                 print(f"Map file sent by server does not exist: {image_path}")
                 continue
 
-            valid_map_names.append(map_name)
+            valid_map_names.append(map_name) # valid file, add to valid list
 
         self.maps = valid_map_names
         for button, map_name in zip(self.map_vote_buttons, self.maps):
@@ -346,7 +347,7 @@ class Game:
             image = pg.image.load(image_path).convert_alpha()
             button.show()
             self.map_previews.append(
-                pygame_gui.elements.UIImage(
+                pygame_gui.elements.UIImage( # create a rect overlay above the button
                     relative_rect=button.rect.inflate(-8, -8),
                     image_surface=image,
                     manager=self.manager,
@@ -361,6 +362,7 @@ class Game:
         self.voter_count = len(self.loaded_players) or 1
         self.game_state = "voting"
         self.ready_button.hide()
+        self.menu_panel.hide()
 
         for index, button in enumerate(self.map_vote_buttons):
             if index < len(self.maps):
@@ -376,6 +378,53 @@ class Game:
         for preview in self.map_previews:
             preview.kill()
         self.map_previews.clear()
+
+    def update_lobby_display(self):
+        player_ids = sorted(self.loaded_players)
+        self.lobby_players_title.set_text(
+            f"Players in lobby ({len(player_ids)})"
+        )
+
+        for index, label in enumerate(self.lobby_player_labels):
+            if index < len(player_ids):
+                player_id = player_ids[index]
+                status = self.player_status.get(player_id, "Waiting")
+                if not status.strip():
+                    status = "Waiting"
+                label.set_text(f"Player {player_id} - {status}")
+                label.show()
+            else:
+                label.set_text("")
+
+    def update_win_screen(self, leaderboard):
+        finish_times = {}
+        for row in leaderboard.split(","):
+            if "=" not in row:
+                continue
+            player_id, finish_time = row.split("=", 1)
+            try:
+                finish_times[int(player_id)] = float(finish_time)
+            except ValueError:
+                continue
+
+        standings = sorted(finish_times.items(), key=lambda item: item[1])
+        if standings:
+            winner_id, winner_time = standings[0]
+            self.winner_label.set_text(
+                f"Winner: Player {winner_id} - {winner_time:g}s"
+            )
+        else:
+            self.winner_label.set_text("No players finished")
+
+        for index, label in enumerate(self.win_standing_labels):
+            if index < len(standings):
+                player_id, finish_time = standings[index]
+                label.set_text(
+                    f"{index + 1}. Player {player_id} - {finish_time:g}s"
+                )
+                label.show()
+            else:
+                label.set_text("")
 
     # ai: efficient way to have multiple text label things for the leaderboard?
     # (gpt-6-luna)
@@ -439,6 +488,8 @@ class Game:
     def new(self, map_file="_images/maps/maps_v3.png"): # when we create or start up a new game,
         # use default map for title screen
         self.game_state = "menu" # set game state to menu 
+        self.menu_panel.show()
+        self.win_panel.hide()
         remote_player_ids = [
             player_id
             for player_id in self.loaded_players
@@ -497,6 +548,7 @@ class Game:
         MouseTile(self)
 
         self.player_status[self.client_number] = " "
+        self.update_lobby_display()
 
         pg.mixer.music.load(path.join(self.sound_dir, "background_music.mp3"))
         pg.mixer.music.play(loops=-1)
@@ -523,6 +575,14 @@ class Game:
                 # player joined : player who joined
                 case "player_joined":
                     self.player_joined(int(parts[1]))
+                    self.update_lobby_display()
+                case "player_left" if len(parts) == 2:
+                    player_id = int(parts[1])
+                    player = self.loaded_players.pop(player_id, None)
+                    if player is not None:
+                        player.kill()
+                    self.player_status.pop(player_id, None)
+                    self.update_lobby_display()
                 # position : player pos : pos x : pos y
                 case "position" if len(parts) == 4:
                     player_id = int(parts[1])
@@ -547,6 +607,7 @@ class Game:
                 case "player_ready" if len(parts) == 2:
                     player_id = int(parts[1])
                     self.player_status[player_id] = "ready" # set to ready
+                    self.update_lobby_display()
                     print(self.player_status)
                 # player finished : player who finished : time they finished
                 case "player_finished" if len(parts) == 3:
@@ -563,6 +624,10 @@ class Game:
                 # set status : player : new status
                 case "set_status" if len(parts) == 3:
                     self.player_status[int(parts[1])] = parts[2]
+                    self.update_lobby_display()
+                    if int(parts[1]) == self.client_number:
+                        self.menu_start_button.enable()
+                        self.menu_start_button.set_text("Ready")
                 # server-selected map candidates for this voting round
                 case "map_options" if len(parts) == 2:
                     self.show_map_options(parts[1].split(","))
@@ -577,7 +642,9 @@ class Game:
                         continue
 
                     self.hide_map_voting()
+                    self.menu_panel.hide()
                     self.new(os.path.join("_images", "maps", parts[1]))
+                    self.menu_panel.hide()
                     self.game_state = "placement"
                     self.player.freeze_movement = True
                     self.start_time = pg.time.get_ticks()
@@ -602,27 +669,23 @@ class Game:
 
                 # all players finished course : finish times
                 case "all_players_finished":
-                    self.center_panel.show()
-                    self.update_leaderboard(parts[1])
-
-                    self.center_panel_end = (
-                                SCREEN_WIDTH // 2 - UI_CENTER_WIDTH // 2,
-                                SCREEN_HEIGHT // 2 - UI_CENTER_HEIGHT // 2
-                            )
-                    
-                    self.center_panel_start = (self.center_panel_end[0], -UI_CENTER_HEIGHT)
-
-                    self.center_panel_move_time = 0.0
-
-                    self.game_state = "leaderboard"
+                    self.center_panel.hide() # hide the center panel
+                    self.update_leaderboard(parts[1]) # update leaderboard via string dict
+                    self.update_win_screen(parts[1]) # update win screen aswell
+                    self.win_continue_button.enable() # yes more clicky
+                    self.win_continue_button.set_text("Continue")
+                    self.win_panel.show() # show win
+                    self.game_state = "leaderboard" # update game state
 
                 case "leaderboard_finished":
-                    self.center_panel_start = self.center_panel_end
+                    self.win_panel.hide() # hide win
+                    self.center_panel_start = self.center_panel_end # for movement
                     self.center_panel_end = (self.center_panel_end[0], -UI_CENTER_HEIGHT)
                     self.center_panel_move_time = 0.0
                     self.center_panel_hiding = True
                     self.game_state = "placement" # SWITCH TO SELECTION LATER
 
+                    # reset player
                     self.player.has_won = False
                     self.player.respawn()
                     self.player.freeze_movement = True
@@ -632,59 +695,59 @@ class Game:
             # print(self.player_status)
             
     def run(self):
-            self.playing = True
-            # each physic step represents 1/upd rate of a second
-            physics_step = 1 / PHYSICS_UPDATE_RATE
-            # elapsed time in which physics has not been updated yet
-            accumulator = 0
+        self.playing = True
+        # each physic step represents 1/upd rate of a second
+        physics_step = 1 / PHYSICS_UPDATE_RATE
+        # elapsed time in which physics has not been updated yet
+        accumulator = 0
 
-            self.start_time = pg.time.get_ticks()
+        self.start_time = pg.time.get_ticks()
 
-            while self.playing:
-                # limits rendering speed and returns milliseconds since prev frame
-                frame_time = self.clock.tick(FPS) / 1000
-                # time gets added to accumulator, capped at .25 sec
-                # to prevent long pause from triggering alot of physics updates
-                accumulator += min(frame_time, 0.25)
+        while self.playing:
+            # limits rendering speed and returns milliseconds since prev frame
+            frame_time = self.clock.tick(FPS) / 1000
+            # time gets added to accumulator, capped at .25 sec
+            # to prevent long pause from triggering alot of physics updates
+            accumulator += min(frame_time, 0.25)
 
-                self.events()    
+            self.events()
 
-                # while there is enough time for a physics step
-                while accumulator >= physics_step:
-                    self.current_time = round((pg.time.get_ticks() - self.start_time)/1000, 2)
-                    if (
-                        self.game_state == "playing"
-                        and self.current_time >= 120 # 2 minutes
-                        and self.network
-                        and not self.override_end_sent
-                    ):
-                        self.network.send(f"override_end:{self.client_number}")
-                        self.override_end_sent = True
-                    self.dt = physics_step # set dt to 1/120
-                    self.update() # upd movement and collisions
-                    accumulator -= physics_step # subtract time it takes to process
-                    
-                    if self.game_state == "leaderboard" or self.center_panel_hiding:
-                            if self.center_panel_move_time < self.center_panel_move_duration:
-                                self.center_panel_move_time = min(
-                                    self.center_panel_move_time + frame_time,
-                                    self.center_panel_move_duration
-                                )
-
-                                t = self.center_panel_move_time / self.center_panel_move_duration
-                                x = round(self.center_panel_start[0] +
-                                        (self.center_panel_end[0] - self.center_panel_start[0]) * t)
-                                y = round(self.center_panel_start[1] +
-                                        (self.center_panel_end[1] - self.center_panel_start[1]) * t)
-
-                                self.center_panel.set_position((x, y))
+            # while there is enough time for a physics step
+            while accumulator >= physics_step:
+                self.current_time = round((pg.time.get_ticks() - self.start_time)/1000, 2)
+                if (
+                    self.game_state == "playing"
+                    and self.current_time >= 120 # 2 minutes
+                    and self.network
+                    and not self.override_end_sent
+                ):
+                    self.network.send(f"override_end:{self.client_number}")
+                    self.override_end_sent = True
+                self.dt = physics_step # set dt to 1/120
+                self.update() # upd movement and collisions
+                accumulator -= physics_step # subtract time it takes to process
                 
-                if self.center_panel_hiding and self.center_panel_move_time >= self.center_panel_move_duration:
-                    self.center_panel.hide()
-                    self.center_panel_hiding = False
+                if self.game_state == "leaderboard" or self.center_panel_hiding:
+                        if self.center_panel_move_time < self.center_panel_move_duration:
+                            self.center_panel_move_time = min(
+                                self.center_panel_move_time + frame_time,
+                                self.center_panel_move_duration
+                            )
 
-                self.manager.update(self.dt)
-                self.draw()
+                            t = self.center_panel_move_time / self.center_panel_move_duration
+                            x = round(self.center_panel_start[0] +
+                                    (self.center_panel_end[0] - self.center_panel_start[0]) * t)
+                            y = round(self.center_panel_start[1] +
+                                    (self.center_panel_end[1] - self.center_panel_start[1]) * t)
+
+                            self.center_panel.set_position((x, y))
+
+            if self.center_panel_hiding and self.center_panel_move_time >= self.center_panel_move_duration:
+                self.center_panel.hide()
+                self.center_panel_hiding = False
+
+            self.manager.update(self.dt)
+            self.draw()
 
 
     def events(self):
@@ -725,6 +788,18 @@ class Game:
                     continue
 
               match event.ui_element:
+                    case self.menu_start_button:
+                        if self.network:
+                            self.player_status[self.client_number] = "ready" # set ready up
+                            self.update_lobby_display() # update display to show that
+                            self.menu_start_button.set_text("Waiting...") # waiting for other players
+                            self.menu_start_button.disable() # no more clicky
+                            self.network.send(f"ready:{self.client_number}") # ready up to server
+                    case self.win_continue_button:
+                        if self.network:
+                            self.win_continue_button.set_text("Waiting...") # waiting for other
+                            self.win_continue_button.disable() # no more clicky
+                            self.network.send(f"ready:{self.client_number}") # send ready
                     case self.ready_button:
                         if self.network:
                             self.network.send(f"ready:{self.client_number}")

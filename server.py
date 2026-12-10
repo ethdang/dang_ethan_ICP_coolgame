@@ -403,6 +403,7 @@ def threaded_client(conn, client_id): # client id is the client who sent
 
     if conn in clients:
         clients.remove(conn) # remove clients
+    broadcast(f"player_left:{client_id}") # broadcast amount of players in event that they leave
     conn.close() # close connection
 
 def broadcast(message, exclude=None):
