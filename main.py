@@ -129,24 +129,50 @@ class Game:
         
         # INFO PANEL
         self.info_panel = pygame_gui.elements.UIPanel(
-            relative_rect=pg.Rect(20, SCREEN_HEIGHT - 120, 220, 100),
+            relative_rect=pg.Rect(20, SCREEN_HEIGHT - 120, 260, 100),
             starting_height=1,
             manager=self.manager
         )
 
         self.score_label = pygame_gui.elements.UILabel(
-            relative_rect=pg.Rect(10, 10, 200, 30),
+            relative_rect=pg.Rect(10, 8, 240, 34),
             text="Score: 0",
             manager=self.manager,
-            container=self.info_panel
+            container=self.info_panel,
+            object_id="#score_label"
         )
 
         self.status_label = pygame_gui.elements.UILabel(
-            relative_rect=pg.Rect(10, 50, 200, 30),
+            relative_rect=pg.Rect(10, 52, 240, 34),
             text="Waiting...",
             manager=self.manager,
-            container=self.info_panel
+            container=self.info_panel,
+            object_id="#status_label"
         )
+
+        # CLIENT AND TIMER PANEL
+        self.player_info_panel = pygame_gui.elements.UIPanel(
+            relative_rect=pg.Rect(SCREEN_WIDTH - 280, 20, 260, 100),
+            starting_height=1,
+            manager=self.manager
+        )
+
+        self.client_id_label = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(10, 8, 240, 34),
+            text="Client ID: --",
+            manager=self.manager,
+            container=self.player_info_panel,
+            object_id="#client_id_label"
+        )
+
+        self.timer_label = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(10, 52, 240, 34),
+            text="Time: 0.00s",
+            manager=self.manager,
+            container=self.player_info_panel,
+            object_id="#timer_label"
+        )
+        self.player_info_panel.hide()
 
         # CENTER PANEL
         self.center_panel = pygame_gui.elements.UIPanel(
@@ -155,6 +181,7 @@ class Game:
             manager=self.manager
         )
 
+        # MAP VOTING UI
         map_vote_width = 220
         map_vote_height = 220
         map_vote_gap = 20
@@ -176,6 +203,20 @@ class Game:
             text='',
             manager=self.manager
         )
+        self.map_vote_title = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(80, 155, SCREEN_WIDTH - 160, 52),
+            text="Choose a map",
+            manager=self.manager,
+            object_id="#map_vote_title"
+        )
+        self.map_vote_subtitle = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(80, 207, SCREEN_WIDTH - 160, 34),
+            text="Vote for the course you want to play",
+            manager=self.manager,
+            object_id="#map_vote_subtitle"
+        )
+        self.map_vote_title.hide()
+        self.map_vote_subtitle.hide()
         self.map_vote_buttons = (
             self.map_vote_1,
             self.map_vote_2,
@@ -214,7 +255,8 @@ class Game:
             relative_rect=pg.Rect(20, 10, UI_CENTER_WIDTH - 40, 45),
             text="Leaderboard",
             manager=self.manager,
-            container=self.center_panel
+            container=self.center_panel,
+            object_id="#leaderboard_title"
         )
 
         self.leaderboard_labels = []
@@ -233,33 +275,52 @@ class Game:
         )
 
         self.menu_title_label = pygame_gui.elements.UILabel(
-            relative_rect=pg.Rect(40, 25, menu_width - 80, 60),
-            text="Game Lobby",
+            relative_rect=pg.Rect(40, 22, menu_width - 80, 62),
+            text="Average Chicken Horse",
             manager=self.manager,
-            container=self.menu_panel
+            container=self.menu_panel,
+            object_id="#menu_title"
+        )
+
+        self.menu_subtitle_label = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(50, 82, menu_width - 100, 30),
+            text="Multiplayer lobby",
+            manager=self.manager,
+            container=self.menu_panel,
+            object_id="#menu_subtitle"
         )
 
         self.lobby_players_title = pygame_gui.elements.UILabel(
-            relative_rect=pg.Rect(60, 110, menu_width - 120, 35),
+            relative_rect=pg.Rect(60, 126, menu_width - 120, 35),
             text="Players in lobby",
             manager=self.manager,
-            container=self.menu_panel
+            container=self.menu_panel,
+            object_id="#lobby_heading"
         )
 
         self.lobby_player_labels = []
         for player_index in range(8): # max of 8
             self.lobby_player_labels.append(
                 pygame_gui.elements.UILabel(
-                    relative_rect=pg.Rect(80, 155 + player_index * 38, menu_width - 160, 34),
+                    relative_rect=pg.Rect(80, 168 + player_index * 38, menu_width - 160, 34),
                     text=f"Player {player_index + 1}: waiting...",
                     manager=self.manager,
-                    container=self.menu_panel
+                    container=self.menu_panel,
+                    object_id="#lobby_player"
                 )
             )
 
+        self.lobby_hint_label = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(50, 476, menu_width - 100, 30),
+            text="Ready up when you're ready to play.",
+            manager=self.manager,
+            container=self.menu_panel,
+            object_id="#menu_hint"
+        )
+
         self.menu_start_button = pygame_gui.elements.UIButton(
-            relative_rect=pg.Rect((menu_width - 220) // 2, 500, 220, 55),
-            text="Start",
+            relative_rect=pg.Rect((menu_width - 240) // 2, 518, 240, 56),
+            text="Ready",
             manager=self.manager,
             container=self.menu_panel
         )
@@ -278,23 +339,26 @@ class Game:
 
         self.win_title_label = pygame_gui.elements.UILabel(
             relative_rect=pg.Rect(40, 25, win_width - 80, 60),
-            text="Round Over!",
+            text="Round Complete!",
             manager=self.manager,
-            container=self.win_panel
+            container=self.win_panel,
+            object_id="#win_title"
         )
 
         self.winner_label = pygame_gui.elements.UILabel(
             relative_rect=pg.Rect(60, 100, win_width - 120, 45),
             text="Winner: ",
             manager=self.manager,
-            container=self.win_panel
+            container=self.win_panel,
+            object_id="#winner_label"
         )
 
         self.win_standings_title = pygame_gui.elements.UILabel(
             relative_rect=pg.Rect(60, 165, win_width - 120, 35),
             text="Final Standings",
             manager=self.manager,
-            container=self.win_panel
+            container=self.win_panel,
+            object_id="#standings_heading"
         )
 
         self.win_standing_labels = []
@@ -304,7 +368,8 @@ class Game:
                     relative_rect=pg.Rect(80, 210 + player_index * 35, win_width - 160, 32),
                     text=f"{player_index + 1}. ",
                     manager=self.manager,
-                    container=self.win_panel
+                    container=self.win_panel,
+                    object_id="#standing_row"
                 )
             )
 
@@ -318,13 +383,10 @@ class Game:
 
     def show_map_options(self, map_names):
         maps_path = os.path.join(self.game_dir, "_images", "maps") # get the maps
-        for preview in self.map_previews:
-            preview.kill() # kill the current map previews
-        self.map_previews.clear() # clear the list
+        self.hide_map_voting()
         self.maps = []
 
         for button in self.map_vote_buttons: # reset each button
-            button.hide()
             button.enable()
             button.set_text("")
 
@@ -345,16 +407,16 @@ class Game:
         for button, map_name in zip(self.map_vote_buttons, self.maps):
             image_path = os.path.join(maps_path, map_name)
             image = pg.image.load(image_path).convert_alpha()
-            button.show()
-            self.map_previews.append(
-                pygame_gui.elements.UIImage( # create a rect overlay above the button
-                    relative_rect=button.rect.inflate(-8, -8),
-                    image_surface=image,
-                    manager=self.manager,
-                    starting_height=2,
-                    scale_func=pg.transform.scale
-                )
+            preview = pygame_gui.elements.UIImage( # create a rect overlay above the button
+                relative_rect=button.rect.inflate(-8, -8),
+                image_surface=image,
+                manager=self.manager,
+                starting_height=2,
+                scale_func=pg.transform.scale
             )
+            # keep previews hidden until the server starts voting
+            preview.hide()
+            self.map_previews.append(preview)
 
     def start_map_voting(self):
         self.has_voted = False
@@ -363,15 +425,23 @@ class Game:
         self.game_state = "voting"
         self.ready_button.hide()
         self.menu_panel.hide()
+        self.info_panel.show()
+        self.map_vote_title.show()
+        self.map_vote_subtitle.show()
 
+        # show the maps only after voting starts
         for index, button in enumerate(self.map_vote_buttons):
             if index < len(self.maps):
                 button.show()
                 button.enable()
+                self.map_previews[index].show()
             else:
                 button.hide()
 
     def hide_map_voting(self):
+        # clear the old map choices before leaving the voting screen
+        self.map_vote_title.hide()
+        self.map_vote_subtitle.hide()
         for button in self.map_vote_buttons:
             button.hide()
             button.enable()
@@ -380,6 +450,7 @@ class Game:
         self.map_previews.clear()
 
     def update_lobby_display(self):
+        # update the slots and hide unused ones
         player_ids = sorted(self.loaded_players)
         self.lobby_players_title.set_text(
             f"Players in lobby ({len(player_ids)})"
@@ -395,6 +466,8 @@ class Game:
                 label.show()
             else:
                 label.set_text("")
+                # showing the panel can make every child visible again
+                label.hide()
 
     def update_win_screen(self, leaderboard):
         finish_times = {}
@@ -425,6 +498,7 @@ class Game:
                 label.show()
             else:
                 label.set_text("")
+                label.hide()
 
     # ai: efficient way to have multiple text label things for the leaderboard?
     # (gpt-6-luna)
@@ -450,7 +524,8 @@ class Game:
                 relative_rect=pg.Rect(20, 65 + i * 32, UI_CENTER_WIDTH - 40, 28), # set posiition
                 text="",
                 manager=self.manager,
-                container=self.center_panel
+                container=self.center_panel,
+                object_id="#standing_row"
             ))
 
         for rank, (player_id, seconds) in enumerate(rows): # iterate through the rows
@@ -487,9 +562,16 @@ class Game:
 
     def new(self, map_file="_images/maps/maps_v3.png"): # when we create or start up a new game,
         # use default map for title screen
+        # reset the panels before showing the lobby
+        self.hide_map_voting()
         self.game_state = "menu" # set game state to menu 
         self.menu_panel.show()
+        self.update_lobby_display()
         self.win_panel.hide()
+        self.info_panel.hide()
+        self.player_info_panel.hide()
+        self.menu_start_button.enable()
+        self.menu_start_button.set_text("Ready")
         remote_player_ids = [
             player_id
             for player_id in self.loaded_players
@@ -645,6 +727,7 @@ class Game:
                     self.menu_panel.hide()
                     self.new(os.path.join("_images", "maps", parts[1]))
                     self.menu_panel.hide()
+                    self.info_panel.show()
                     self.game_state = "placement"
                     self.player.freeze_movement = True
                     self.start_time = pg.time.get_ticks()
@@ -670,15 +753,18 @@ class Game:
                 # all players finished course : finish times
                 case "all_players_finished":
                     self.center_panel.hide() # hide the center panel
+                    self.info_panel.hide()
+                    self.player_info_panel.hide()
                     self.update_leaderboard(parts[1]) # update leaderboard via string dict
-                    self.update_win_screen(parts[1]) # update win screen aswell
                     self.win_continue_button.enable() # yes more clicky
                     self.win_continue_button.set_text("Continue")
                     self.win_panel.show() # show win
+                    self.update_win_screen(parts[1]) # update win screen aswell
                     self.game_state = "leaderboard" # update game state
 
                 case "leaderboard_finished":
                     self.win_panel.hide() # hide win
+                    self.info_panel.show()
                     self.center_panel_start = self.center_panel_end # for movement
                     self.center_panel_end = (self.center_panel_end[0], -UI_CENTER_HEIGHT)
                     self.center_panel_move_time = 0.0
@@ -833,15 +919,31 @@ class Game:
         self.all_sprites.draw(self.screen) # draw all sprites
 
         # self.draw_text("Framex per second: " + str(self.clock.get_fps()), 24, WHITE, SCREEN_WIDTH/2, SCREEN_HEIGHT - 50)
-        
-        if self.client_number != None: # only display if we have a client id
-            self.draw_text("client: " + str(self.client_number), 24, WHITE, SCREEN_WIDTH/2, 70)
 
-        if not self.player.has_won:
-            self.draw_text("current time: " + str(self.current_time), 24, WHITE, SCREEN_WIDTH/2, 100)
+        self.client_id_label.set_text(
+            f"Client ID: {self.client_number}"
+            if self.client_number is not None
+            else "Client ID: Offline"
+        )
+        displayed_time = (
+            self.player.final_time
+            if self.player.has_won
+            else self.current_time
+        )
+        self.timer_label.set_text(f"Time: {displayed_time:.2f}s")
+
+        # show the HUD panels only during the phases that use them
+        in_round = self.game_state in ("selection", "placement", "playing")
+        if self.game_state in ("voting", "selection", "placement", "playing"):
+            self.info_panel.show()
         else:
-            self.draw_text("current time: " + str(self.player.final_time), 24, WHITE, SCREEN_WIDTH/2, 100)
-        
+            self.info_panel.hide()
+
+        if in_round:
+            self.player_info_panel.show()
+        else:
+            self.player_info_panel.hide()
+
         self.score_label.set_text(f"Score: {self.score}")
 
         match self.game_state:

@@ -1,69 +1,263 @@
- {
-     "panel":
-     {
-        "colours":
-        {
-            "normal_border": "#B57E36",
-            "dark_bg": "#D5A362"
+{
+    "panel": {
+        "colours": {
+            "normal_border": "#8F5A25",
+            "dark_bg": "#FFF1D1"
         },
-        
-        "misc":
-         {
-             "shape": "rounded_rectangle",
-             "shape_corner_radius": "10",
-             "border_width": "3",
-             "shadow_width": "1"
-         }
-     },
-
-    "label":
-    {
-        "colours":
-        {
-            "dark_bg": "#D5A362",
-            "normal_text": "#5F3B0C"
+        "misc": {
+            "shape": "rounded_rectangle",
+            "shape_corner_radius": "18",
+            "border_width": "4",
+            "shadow_width": "5"
+        }
+    },
+    "label": {
+        "colours": {
+            "dark_bg": "#00000000",
+            "normal_bg": "#00000000",
+            "normal_text": "#4A3218"
         },
-
-        "misc":
-        {
-                "shape": "rounded_rectangle",
-                "shape_corner_radius": "10",
-                "border_width": "3",
-                "shadow_width": "1"
+        "misc": {
+            "shape": "rounded_rectangle",
+            "shape_corner_radius": "10",
+            "border_width": "0",
+            "shadow_width": "0"
         },
-        
-        "font":
-        {
+        "font": {
             "name": "KG NEXT TO ME",
-            "size": "12",
-
+            "size": "17",
+            "regular_path": "fonts\\KgNextToMeSketched.ttf",
+            "bold_path": "fonts\\KgNextToMeSolid.ttf",
+            "bold": "0"
+        }
+    },
+    "panel.#menu_title": {
+        "colours": {
+            "normal_text": "#70451B"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "34",
+            "bold": "1"
+        }
+    },
+    "panel.#menu_subtitle": {
+        "colours": {
+            "normal_text": "#8F672F"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "19",
+            "bold": "0"
+        }
+    },
+    "panel.#lobby_heading": {
+        "colours": {
+            "normal_text": "#70451B"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "22",
+            "bold": "1"
+        }
+    },
+    "panel.#lobby_player": {
+        "colours": {
+            "dark_bg": "#E9C98E",
+            "normal_text": "#4A3218"
+        },
+        "misc": {
+            "shape": "rounded_rectangle",
+            "shape_corner_radius": "9",
+            "border_width": "0",
+            "shadow_width": "1",
+            "text_horiz_alignment": "left",
+            "text_horiz_alignment_padding": "14"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "17",
+            "bold": "1"
+        }
+    },
+    "panel.#menu_hint": {
+        "colours": {
+            "normal_text": "#80633E"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "15",
+            "bold": "0"
+        }
+    },
+    "panel.#win_title": {
+        "colours": {
+            "normal_text": "#70451B"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "34",
+            "bold": "1"
+        }
+    },
+    "panel.#winner_label": {
+        "colours": {
+            "dark_bg": "#FFE2A4",
+            "normal_text": "#65451D"
+        },
+        "misc": {
+            "shape": "rounded_rectangle",
+            "shape_corner_radius": "12",
+            "border_width": "0",
+            "shadow_width": "1"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "23",
+            "bold": "1"
+        }
+    },
+    "panel.#standings_heading": {
+        "colours": {
+            "normal_text": "#70451B"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "22",
+            "bold": "1"
+        }
+    },
+    "panel.#standing_row": {
+        "colours": {
+            "dark_bg": "#E9C98E",
+            "normal_text": "#4A3218"
+        },
+        "misc": {
+            "shape": "rounded_rectangle",
+            "shape_corner_radius": "8",
+            "border_width": "0",
+            "shadow_width": "1",
+            "text_horiz_alignment": "left",
+            "text_horiz_alignment_padding": "14"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "17",
+            "bold": "1"
+        }
+    },
+    "#map_vote_title": {
+        "colours": {
+            "normal_text": "#70451B"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "30",
+            "bold": "1"
+        }
+    },
+    "#map_vote_subtitle": {
+        "colours": {
+            "normal_text": "#80633E"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "17",
+            "bold": "0"
+        }
+    },
+    "panel.#score_label": {
+        "colours": {
+            "normal_text": "#70451B"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "18",
+            "bold": "1"
+        }
+    },
+    "panel.#status_label": {
+        "colours": {
+            "normal_text": "#547B37"
+        },
+        "misc": {
+            "text_horiz_alignment": "center",
+            "text_horiz_alignment_padding": "0"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "16",
+            "bold": "1"
+        }
+    },
+    "panel.#client_id_label": {
+        "colours": {
+            "normal_text": "#70451B"
+        },
+        "misc": {
+            "text_horiz_alignment": "center",
+            "text_horiz_alignment_padding": "0"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "17",
+            "bold": "1"
+        }
+    },
+    "panel.#timer_label": {
+        "colours": {
+            "normal_text": "#547B37"
+        },
+        "misc": {
+            "text_horiz_alignment": "center",
+            "text_horiz_alignment_padding": "0"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "18",
+            "bold": "1"
+        }
+    },
+    "panel.#leaderboard_title": {
+        "colours": {
+            "normal_text": "#70451B"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "28",
+            "bold": "1"
+        }
+    },
+    "button": {
+        "colours": {
+            "normal_border": "#547B37",
+            "hovered_border": "#3D6429",
+            "disabled_border": "#A99A7B",
+            "normal_bg": "#76A64B",
+            "hovered_bg": "#91BD5D",
+            "pressed_bg": "#547B37",
+            "selected_bg": "#547B37",
+            "active_bg": "#547B37",
+            "disabled_bg": "#D8D0BE",
+            "normal_text": "#FFF8E8",
+            "hovered_text": "#FFFFFF",
+            "pressed_text": "#FFFFFF",
+            "selected_text": "#FFFFFF",
+            "active_text": "#FFFFFF",
+            "disabled_text": "#827A69"
+        },
+        "misc": {
+            "shape": "rounded_rectangle",
+            "shape_corner_radius": "12",
+            "border_width": "3",
+            "shadow_width": "2"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "19",
             "regular_path": "fonts\\KgNextToMeSketched.ttf",
             "bold_path": "fonts\\KgNextToMeSolid.ttf",
             "bold": "1"
         }
-    },
-
-    "button":
-    {
-        "colours":
-        {
-            "normal_border": "Black",
-            "normal_bg": "SlateGray",
-            "normal_text": "Black"
-        },
-
-        "misc":
-        {
-            "shape": "rounded_rectangle",
-            "shape_corner_radius": "10",
-            "border_width": "2"
-        },
-
-        "font":
-        {
-            "name": "KG NEXT TO ME",
-            "size": "10",
-            "bold": "0"
-        }
     }
- }
+}
