@@ -20,8 +20,8 @@ from settings import *
             ↓
     Clients update their local display
 '''
-server = "127.0.0.1" # server ip address (my computer)
-# server = "0.0.0.0" # run on same wifi
+# server = "127.0.0.1" # server ip address (my computer)
+server = "0.0.0.0" # run on same wifi
 port = 5555
 
 # create a raw socket

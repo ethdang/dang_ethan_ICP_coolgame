@@ -3,6 +3,18 @@
 # multiplayer code from TechWithTim https://www.techwithtim.net/tutorials/python-online-game-tutorial
 # pygame ui https://pygame-gui.readthedocs.io/en/latest/quick_start.html
 
+# AI USAGE
+# - making the ui better
+#   - i understand how ui and events work, it would just be very time consuming
+# - implementing pass and play
+#   - essentially the same as how the server works, just locally
+# - run_game shortcut
+#   - i have no idea what .bat files are
+# - interpolation to make online movement smoother
+#   - i've heard of interpolation usage in the past but i dont really know how to implement
+# - main run() physics frames
+#   - i asked ai for a solution for consistent jumps across different frame rates
+
 # import pygame because we are making a game; use pg so it's easier to access
 import pygame as pg
 import pygame_gui # pygame ui
@@ -96,6 +108,18 @@ class Game:
         self.player_finish_times = {}
 
         self.game_state = ""
+        self.local_player_count = 2
+        self.local_player_ids = list(range(1, self.local_player_count + 1))
+        self.local_turn_index = 0
+        self.local_round_finish_times = {}
+        self.local_scores = {}
+        self.local_round_number = 1
+        self.local_round_finished = False
+        self.local_game_complete = False
+        self.local_placement_index = 0
+        self.local_placement_active = False
+        self.local_placement_click_blocked = False
+        self.local_placements = []
 
         self.maps = []
         self.map_previews = []
@@ -112,6 +136,7 @@ class Game:
             self.network = None
             self.client_number = None
 
+        self.pass_and_play = self.network is None
         self.setup_ui()
 
 
@@ -291,11 +316,24 @@ class Game:
         )
 
         self.lobby_players_title = pygame_gui.elements.UILabel(
-            relative_rect=pg.Rect(60, 126, menu_width - 120, 35),
+            relative_rect=pg.Rect(50, 126, 360, 35),
             text="Players in lobby",
             manager=self.manager,
             container=self.menu_panel,
             object_id="#lobby_heading"
+        )
+
+        self.local_player_remove_button = pygame_gui.elements.UIButton(
+            relative_rect=pg.Rect(500, 126, 48, 36),
+            text="-",
+            manager=self.manager,
+            container=self.menu_panel
+        )
+        self.local_player_add_button = pygame_gui.elements.UIButton(
+            relative_rect=pg.Rect(560, 126, 48, 36),
+            text="+",
+            manager=self.manager,
+            container=self.menu_panel
         )
 
         self.lobby_player_labels = []
@@ -318,12 +356,20 @@ class Game:
             object_id="#menu_hint"
         )
 
+        self.mode_toggle_button = pygame_gui.elements.UIButton(
+            relative_rect=pg.Rect(70, 518, 270, 56),
+            text="",
+            manager=self.manager,
+            container=self.menu_panel
+        )
+
         self.menu_start_button = pygame_gui.elements.UIButton(
-            relative_rect=pg.Rect((menu_width - 240) // 2, 518, 240, 56),
+            relative_rect=pg.Rect(360, 518, 270, 56),
             text="Ready",
             manager=self.manager,
             container=self.menu_panel
         )
+        self.update_game_mode_display()
         self.menu_panel.hide()
 
         # WIN SCREEN LAYOUT
@@ -380,6 +426,41 @@ class Game:
             container=self.win_panel
         )
         self.win_panel.hide()
+
+        # ui for placement to display who's turn it is to place
+        placement_width = 560
+        placement_height = 300
+        self.local_placement_panel = pygame_gui.elements.UIPanel(
+            relative_rect=pg.Rect(
+                (SCREEN_WIDTH - placement_width) // 2,
+                (SCREEN_HEIGHT - placement_height) // 2,
+                placement_width,
+                placement_height
+            ),
+            starting_height=4,
+            manager=self.manager
+        )
+        self.local_placement_title = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(30, 35, placement_width - 60, 60),
+            text="Build the Course",
+            manager=self.manager,
+            container=self.local_placement_panel,
+            object_id="#win_title"
+        )
+        self.local_placement_prompt = pygame_gui.elements.UILabel(
+            relative_rect=pg.Rect(40, 110, placement_width - 80, 60),
+            text="",
+            manager=self.manager,
+            container=self.local_placement_panel,
+            object_id="#menu_hint"
+        )
+        self.local_placement_button = pygame_gui.elements.UIButton(
+            relative_rect=pg.Rect((placement_width - 240) // 2, 205, 240, 56),
+            text="Start Placement",
+            manager=self.manager,
+            container=self.local_placement_panel
+        )
+        self.local_placement_panel.hide()
 
     def show_map_options(self, map_names):
         maps_path = os.path.join(self.game_dir, "_images", "maps") # get the maps
@@ -451,22 +532,282 @@ class Game:
 
     def update_lobby_display(self):
         # update the slots and hide unused ones
-        player_ids = sorted(self.loaded_players)
-        self.lobby_players_title.set_text(
-            f"Players in lobby ({len(player_ids)})"
-        )
+        if self.pass_and_play:
+            player_ids = self.local_player_ids # get all local player ids
+            self.lobby_players_title.set_text("Pass & Play players") # change ui
+            self.local_player_remove_button.show()
+            self.local_player_add_button.show()
+            self.local_player_remove_button.enable()
+            self.local_player_add_button.enable()
+            if self.local_player_count <= 2:
+                self.local_player_remove_button.disable()
+            if self.local_player_count >= len(self.lobby_player_labels):
+                self.local_player_add_button.disable()
+        else: # use regular
+            player_ids = sorted(self.loaded_players)
+            self.lobby_players_title.set_text(
+                f"Players in lobby ({len(player_ids)})"
+            )
+            self.local_player_remove_button.hide()
+            self.local_player_add_button.hide()
 
         for index, label in enumerate(self.lobby_player_labels):
             if index < len(player_ids):
                 player_id = player_ids[index]
-                status = self.player_status.get(player_id, "Waiting")
-                if not status.strip():
-                    status = "Waiting"
-                label.set_text(f"Player {player_id} - {status}")
+                if self.pass_and_play: # change text
+                    label.set_text(f"Player {player_id} - Local")
+                else:
+                    status = self.player_status.get(player_id, "Waiting")
+                    if not status.strip():
+                        status = "Waiting"
+                    label.set_text(f"Player {player_id} - {status}")
                 label.show()
             else:
                 label.set_text("")
                 # showing the panel can make every child visible again
+                label.hide()
+
+    def update_game_mode_display(self): # change ui stuff
+        if self.pass_and_play:
+            self.mode_toggle_button.set_text("Mode: Pass & Play")
+            self.menu_start_button.set_text("Start Pass & Play")
+            self.lobby_hint_label.set_text(
+                f"{self.local_player_count} players take turns on this device."
+            )
+        else:
+            self.mode_toggle_button.set_text("Mode: Online")
+            self.menu_start_button.set_text("Ready")
+            self.lobby_hint_label.set_text(
+                "Ready up when you're ready to play."
+            )
+
+    def toggle_game_mode(self): # for toggling game modes
+        if self.pass_and_play:
+            try:
+                self.network = Network()
+            except OSError as error: # check if can connect to server
+                print("Could not connect to server:", error)
+                self.lobby_hint_label.set_text(
+                    "Server unavailable. Pass & Play is still selected."
+                )
+                return
+
+            self.client_number = self.network.id # set client number
+            self.pass_and_play = False # no pass play
+            self.loaded_players.clear() # reset players
+            self.player_status.clear()
+            if hasattr(self, "player"): # if we have a player, add to loaded player
+                self.loaded_players[self.client_number] = self.player
+                self.player_status[self.client_number] = " "
+        else:
+            if self.network: # if we have a netowrk, close it
+                self.network.close()
+            self.network = None # reset
+            self.client_number = None
+            self.pass_and_play = True
+            self.loaded_players.clear()
+            self.player_status.clear()
+
+        self.update_game_mode_display() # update the game mode ui
+        self.update_lobby_display() # update the lobby
+
+    def adjust_local_player_count(self, change):
+        if not self.pass_and_play:
+            return
+
+        self.local_player_count = max(
+            2,
+            min(len(self.lobby_player_labels), self.local_player_count + change)
+        )
+        self.local_player_ids = list(range(1, self.local_player_count + 1))
+        self.local_scores = {
+            player_id: self.local_scores.get(player_id, 0)
+            for player_id in self.local_player_ids
+        }
+        self.update_game_mode_display()
+        self.update_lobby_display()
+
+    def start_local_game(self): # reset the local turn times
+        self.local_scores = {
+            player_id: 0 for player_id in self.local_player_ids
+        }
+        self.local_round_finish_times.clear()
+        self.local_round_number = 1
+        self.local_turn_index = 0
+        self.local_round_finished = False
+        self.local_game_complete = False
+        self.local_placement_index = 0
+        self.local_placement_active = False
+        self.local_placement_click_blocked = False
+        self.local_placements.clear()
+        self.score = 0
+        self.new("_images/maps/maps_v3.png")
+        self.menu_panel.hide() # hide menu
+        self.info_panel.show() # show info
+        self.start_local_placement() # start placement
+
+    def start_local_placement(self):
+        self.game_state = "placement" # change state
+        self.local_placement_active = False # reset
+        self.local_placement_click_blocked = False
+        self.info_panel.show()
+        self.local_placement_panel.show() # show ui
+        player_id = self.local_player_ids[self.local_placement_index] # set ui
+        self.local_placement_title.set_text(f"Player {player_id}: Place a Crate") # update ui
+        self.local_placement_prompt.set_text(
+            "Click Start Placement to start placing."
+        ) # helpful tip
+        self.local_placement_button.set_text(
+            "Start Placement" if self.local_placement_index == 0 else
+            f"Start Player {player_id}"
+        ) # tell which player to start placement
+
+    def place_local_crate(self, tile_position): # place the object
+        if (
+            not self.pass_and_play
+            or self.game_state != "placement"
+            or not self.local_placement_active
+        ): # ensure it is pass and placy, in placement
+            return
+
+        Wall(self, tile_position, "crate.png") # place at tile pos
+        self.local_placements.append(
+            (self.local_player_ids[self.local_placement_index], tile_position)
+        ) # add to local placement
+        self.local_placement_index += 1 # increase index
+        self.local_placement_active = False # set placemen falce
+        self.local_placement_panel.hide() # hide panel
+
+        if self.local_placement_index < len(self.local_player_ids): # until everyone has placed
+            self.start_local_placement()
+        else:
+            self.start_local_turn()
+
+    def start_local_turn(self): # reset local turn
+        player_id = self.local_player_ids[self.local_turn_index]
+        self.menu_panel.hide()
+        self.local_placement_panel.hide()
+        self.local_placement_active = False
+        self.local_placement_click_blocked = False
+        self.player.respawn() # respawn player
+        self.player.has_won = False # reset
+        self.player.final_time = 0
+        self.player.freeze_movement = False
+        self.score = self.local_scores[player_id]
+        self.current_time = 0
+        self.start_time = pg.time.get_ticks()
+        self.game_state = "playing"
+        self.win_panel.hide()
+        self.client_id_label.set_text(f"Local Player: {player_id}")
+
+    def finish_local_turn(self): # local turn finished, handles alot of the server stuff on mian
+        if not self.pass_and_play or self.local_round_finished:
+            return
+
+        player_id = self.local_player_ids[self.local_turn_index]
+        if player_id in self.local_round_finish_times:
+            return
+
+        self.local_round_finish_times[player_id] = min(
+            self.current_time,
+            ROUND_TIME_LIMIT
+        )
+
+        self.player.final_time = self.local_round_finish_times[player_id]
+        self.player.has_won = True
+        self.player.freeze_movement = True
+        self.game_state = "leaderboard"
+        self.win_panel.show()
+        self.info_panel.hide()
+        self.player_info_panel.hide()
+
+        if self.local_turn_index < len(self.local_player_ids) - 1:
+            self.update_local_leaderboard()
+            next_player = self.local_player_ids[self.local_turn_index + 1]
+            self.win_title_label.set_text(f"Player {player_id} finished!")
+            self.winner_label.set_text(f"Pass the controls to Player {next_player}")
+            self.win_standings_title.set_text("Times so far")
+            self.win_continue_button.set_text(f"Start Player {next_player}")
+        else:
+            self.finish_local_round()
+
+        self.win_continue_button.enable()
+
+    def start_local_round(self):
+        self.local_round_number += 1
+        self.local_round_finish_times.clear()
+        self.local_turn_index = 0
+        self.local_round_finished = False
+        self.local_placement_index = 0
+        self.local_placement_active = False
+        self.local_placement_click_blocked = False
+        self.local_placements.clear()
+        self.player.respawn()
+        self.player.has_won = False
+        self.player.freeze_movement = True
+        self.start_local_placement()
+
+    def finish_local_round(self):
+        standings = sorted(
+            self.local_round_finish_times.items(),
+            key=lambda result: (result[1], result[0])
+        )
+        for player_id in self.local_player_ids:
+            if player_id in self.local_round_finish_times:
+                self.local_scores[player_id] += POINTS_PER_FINISH
+
+        if standings:
+            fastest_player = standings[0][0]
+            self.local_scores[fastest_player] += (
+                POINTS_PER_FINISHED_FIRST - POINTS_PER_FINISH
+            )
+
+        self.local_round_finished = True
+        self.local_game_complete = any(
+            score >= POINTS_TO_WIN for score in self.local_scores.values()
+        )
+        self.update_local_leaderboard()
+        if self.local_game_complete:
+            winner_id = max(
+                self.local_scores,
+                key=self.local_scores.get
+            )
+            self.win_title_label.set_text(f"Player {winner_id} Wins!")
+            self.winner_label.set_text(
+                f"Reached {self.local_scores[winner_id]} points"
+            )
+            self.win_continue_button.set_text("Return to Lobby")
+        else:
+            leader_id = max(
+                self.local_scores,
+                key=self.local_scores.get
+            )
+            self.win_title_label.set_text(
+                f"Round {self.local_round_number} Leaderboard"
+            )
+            self.winner_label.set_text(
+                f"Player {leader_id} leads with "
+                f"{self.local_scores[leader_id]} points"
+            )
+            self.win_standings_title.set_text("Final Standings")
+            self.win_continue_button.set_text("Next Round")
+
+    def update_local_leaderboard(self):
+        standings = sorted(
+            self.local_round_finish_times.items(),
+            key=lambda result: (result[1], result[0])
+        )
+        for index, label in enumerate(self.win_standing_labels):
+            if index < len(standings):
+                player_id, finish_time = standings[index]
+                score = self.local_scores[player_id]
+                label.set_text(
+                    f"{index + 1}. Player {player_id} - "
+                    f"{finish_time:.2f}s | {score} pts"
+                )
+                label.show()
+            else:
+                label.set_text("")
                 label.hide()
 
     def update_win_screen(self, leaderboard):
@@ -564,6 +905,8 @@ class Game:
         # use default map for title screen
         # reset the panels before showing the lobby
         self.hide_map_voting()
+        self.local_placement_panel.hide()
+        self.local_placement_active = False
         self.game_state = "menu" # set game state to menu 
         self.menu_panel.show()
         self.update_lobby_display()
@@ -571,11 +914,11 @@ class Game:
         self.info_panel.hide()
         self.player_info_panel.hide()
         self.menu_start_button.enable()
-        self.menu_start_button.set_text("Ready")
+        self.update_game_mode_display()
         remote_player_ids = [
             player_id
             for player_id in self.loaded_players
-            if player_id != self.client_number
+            if not self.pass_and_play and player_id != self.client_number
         ]
 
         self.override_end_sent = False
@@ -619,8 +962,8 @@ class Game:
                     self.player = Player(self, pos) # instantiate the player
                     self.player.freeze_movement = True
                     self.player_spawn = vec(pos) # set player spawn for respawns
-                    # add client id and player to loaded players dict
-                    self.loaded_players[self.client_number] = self.player
+                    if not self.pass_and_play:
+                        self.loaded_players[self.client_number] = self.player
 
         for remote_player_id in remote_player_ids:
             self.loaded_players[remote_player_id] = Player(
@@ -629,7 +972,8 @@ class Game:
 
         MouseTile(self)
 
-        self.player_status[self.client_number] = " "
+        if not self.pass_and_play:
+            self.player_status[self.client_number] = " "
         self.update_lobby_display()
 
         pg.mixer.music.load(path.join(self.sound_dir, "background_music.mp3"))
@@ -645,7 +989,7 @@ class Game:
         self.player_status[new_id] = " "
 
     def handle_network_messages(self):
-        if not self.network:
+        if not self.network or self.pass_and_play:
             return
 
         for message in self.network.get_messages():
@@ -805,10 +1149,17 @@ class Game:
                     self.game_state == "playing"
                     and self.current_time >= 120 # 2 minutes
                     and self.network
+                    and not self.pass_and_play
                     and not self.override_end_sent
                 ):
                     self.network.send(f"override_end:{self.client_number}")
                     self.override_end_sent = True
+                elif (
+                    self.pass_and_play
+                    and self.game_state == "playing"
+                    and self.current_time >= ROUND_TIME_LIMIT
+                ):
+                    self.finish_local_turn()
                 self.dt = physics_step # set dt to 1/120
                 self.update() # upd movement and collisions
                 accumulator -= physics_step # subtract time it takes to process
@@ -844,7 +1195,7 @@ class Game:
                 if (self.score > self.high_score):
                     with open(path.join(self.game_dir, self.game_save_file), 'w') as file:
                         file.write(str(self.score))
-                if (self.network): # send player score to network
+                if self.network and not self.pass_and_play: # send player score to network
                     response = self.network.send(
                         f"score:{self.client_number}:{self.score}"
                     )
@@ -875,17 +1226,42 @@ class Game:
 
               match event.ui_element:
                     case self.menu_start_button:
-                        if self.network:
+                        if self.pass_and_play:
+                            self.start_local_game()
+                        elif self.network:
                             self.player_status[self.client_number] = "ready" # set ready up
                             self.update_lobby_display() # update display to show that
                             self.menu_start_button.set_text("Waiting...") # waiting for other players
                             self.menu_start_button.disable() # no more clicky
                             self.network.send(f"ready:{self.client_number}") # ready up to server
                     case self.win_continue_button:
-                        if self.network:
+                        if self.pass_and_play:
+                            if self.local_round_finished and self.local_game_complete:
+                                self.new("_images/maps/maps_v3.png")
+                            elif self.local_round_finished:
+                                self.start_local_round()
+                            else:
+                                self.local_turn_index += 1
+                                self.start_local_turn()
+                        elif self.network:
                             self.win_continue_button.set_text("Waiting...") # waiting for other
                             self.win_continue_button.disable() # no more clicky
                             self.network.send(f"ready:{self.client_number}") # send ready
+                    case self.mode_toggle_button:
+                        self.toggle_game_mode()
+                    case self.local_placement_button:
+                        if (
+                            self.pass_and_play
+                            and self.game_state == "placement"
+                            and not self.local_placement_active
+                        ):
+                            self.local_placement_click_blocked = True
+                            self.local_placement_active = True
+                            self.local_placement_panel.hide()
+                    case self.local_player_add_button:
+                        self.adjust_local_player_count(1)
+                    case self.local_player_remove_button:
+                        self.adjust_local_player_count(-1)
                     case self.ready_button:
                         if self.network:
                             self.network.send(f"ready:{self.client_number}")
@@ -906,7 +1282,7 @@ class Game:
         self.handle_network_messages()
         self.network_send_timer += self.dt
         # send current position to server every 30 frames
-        if self.network and self.network_send_timer >= 1 / 30:
+        if self.network and not self.pass_and_play and self.network_send_timer >= 1 / 30:
             self.network.send(
                 f"position:{self.client_number}:{self.player.pos.x}:{self.player.pos.y}"
             )
@@ -920,11 +1296,16 @@ class Game:
 
         # self.draw_text("Framex per second: " + str(self.clock.get_fps()), 24, WHITE, SCREEN_WIDTH/2, SCREEN_HEIGHT - 50)
 
-        self.client_id_label.set_text(
-            f"Client ID: {self.client_number}"
-            if self.client_number is not None
-            else "Client ID: Offline"
-        )
+        if self.pass_and_play and hasattr(self, "player"):
+            self.client_id_label.set_text(
+                f"Local Player: {self.local_player_ids[self.local_turn_index]}"
+            )
+        else:
+            self.client_id_label.set_text(
+                f"Client ID: {self.client_number}"
+                if self.client_number is not None
+                else "Client ID: Offline"
+            )
         displayed_time = (
             self.player.final_time
             if self.player.has_won

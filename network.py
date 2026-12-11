@@ -16,8 +16,8 @@ class Network:
         self.client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
         # sets server address
-        self.server = "127.0.0.1" # to run server and main on same computer
-        #self.server = "10.12.40.127" # set server as computer IP (for internet hosting)
+        # self.server = "127.0.0.1" # to run server and main on same computer
+        self.server = "10.12.40.127" # set server as computer IP (for internet hosting)
         self.port = 5555
         self.addr = (self.server, self.port)
         self.messages = Queue()
@@ -39,9 +39,19 @@ class Network:
         except socket.error as e: # print the error if we encounter one
             print(e)
 
+    def close(self): # close the connection
+        try:
+            self.client.shutdown(socket.SHUT_RDWR)
+        except OSError as error:
+            print("Could not shut down network socket:", error)
+        self.client.close()
+
     def receive_line(self): # recieve data and turn it into a multiline string to decode
         while "\n" not in self.receive_buffer:
-            self.receive_buffer += self.client.recv(2048).decode()
+            data = self.client.recv(2048)
+            if not data:
+                raise ConnectionError("Server closed the connection")
+            self.receive_buffer += data.decode()
         line, self.receive_buffer = self.receive_buffer.split("\n", 1)
         return line
 

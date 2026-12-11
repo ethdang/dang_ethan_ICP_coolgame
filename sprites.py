@@ -190,9 +190,14 @@ class Player(Sprite):
             print("player win")
             self.acc = vec(0,0)
             self.rect.center = self.pos
-            # send win to server
+            # send win to server or finish the local turn
             self.final_time = self.game.current_time # set final time
-            self.game.network.send(f"finished:{self.game.client_number}:{self.final_time}")
+            if self.game.pass_and_play:
+                self.game.finish_local_turn()
+            elif self.game.network:
+                self.game.network.send(
+                    f"finished:{self.game.client_number}:{self.final_time}"
+                )
             
             self.has_won = True
             self.freeze_movement = True
@@ -408,7 +413,13 @@ class MouseTile(Sprite):
     def update(self):
         if self.game.game_state != "placement":
             return # only allow placement in placement phase
-        if self.game.player_status[self.game.client_number] == "placed":
+        if self.game.pass_and_play:
+            if not self.game.local_placement_active:
+                return # wait until the local player starts placing
+            if self.game.local_placement_click_blocked:
+                self.game.local_placement_click_blocked = False
+                return # ignore the click that closed the prompt
+        elif self.game.player_status.get(self.game.client_number) == "placed":
             return # already placed
         
         # get mouse pos, but center it
@@ -421,7 +432,15 @@ class MouseTile(Sprite):
 
         # detect mouse left click
         if (pg.mouse.get_just_pressed()[0]):
-            if self.game.ready_button.rect.collidepoint(pg.mouse.get_pos()):
+            if (
+                self.game.ready_button.rect.collidepoint(pg.mouse.get_pos())
+                or (
+                    self.game.pass_and_play
+                    and self.game.local_placement_panel.rect.collidepoint(
+                        pg.mouse.get_pos()
+                    )
+                )
+            ):
                 return # ignore mouse clicks with ui
             
             print("click")
@@ -430,10 +449,13 @@ class MouseTile(Sprite):
             for i in range(30): # particle before to make it under wall
                 Particle(self.game, pos, 20)
 
-            # send network pos of new wall
-            self.game.network.send(f"placed:{self.game.client_number}:{"crate.png"}:{pos.x}:{pos.y}")
-            self.game.player_status[self.game.client_number] = "placed" # set to placed
-            Wall(self.game, pos, "crate.png")
+            if self.game.pass_and_play:
+                self.game.place_local_crate(pos)
+            elif self.game.network:
+                # send network pos of new wall
+                self.game.network.send(f"placed:{self.game.client_number}:{"crate.png"}:{pos.x}:{pos.y}")
+                self.game.player_status[self.game.client_number] = "placed" # set to placed
+                Wall(self.game, pos, "crate.png")
 
 class Particle(Sprite):
     def __init__(self, game, grid_pos, radius):
