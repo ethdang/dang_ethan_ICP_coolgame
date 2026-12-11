@@ -36,6 +36,7 @@ from network import Network
 
 
 '''
+
     Data Types: 
         boolean, JSON, string, 
         integer, float, doubles
@@ -118,8 +119,10 @@ class Game:
         self.local_game_complete = False
         self.local_placement_index = 0
         self.local_placement_active = False
-        self.local_placement_click_blocked = False
+        self.pending_placement_clicks = []
         self.local_placements = []
+        self.local_map_votes = []
+        self.local_map_voter_index = 0
 
         self.maps = []
         self.map_previews = []
@@ -502,11 +505,18 @@ class Game:
     def start_map_voting(self):
         self.has_voted = False
         self.votes_received = 0
-        self.voter_count = len(self.loaded_players) or 1
+        self.voter_count = (
+            self.local_player_count
+            if self.pass_and_play
+            else len(self.loaded_players) or 1
+        )
         self.game_state = "voting"
         self.ready_button.hide()
         self.menu_panel.hide()
+        self.win_panel.hide()
+        self.local_placement_panel.hide()
         self.info_panel.show()
+        self.player_info_panel.hide()
         self.map_vote_title.show()
         self.map_vote_subtitle.show()
 
@@ -518,6 +528,58 @@ class Game:
                 self.map_previews[index].show()
             else:
                 button.hide()
+
+    def start_local_map_voting(self):
+        maps_path = os.path.join(self.game_dir, "_images", "maps")
+        map_names = sorted(
+            map_name
+            for map_name in os.listdir(maps_path)
+            if map_name.lower().endswith(".png")
+            and os.path.isfile(os.path.join(maps_path, map_name))
+        )
+        if not map_names:
+            raise RuntimeError(f"No map PNG files found in {maps_path}")
+
+        self.local_map_votes.clear()
+        self.local_map_voter_index = 0
+        self.show_map_options(map_names)
+        self.start_map_voting()
+        self.map_vote_subtitle.set_text(
+            f"Player {self.local_player_ids[0]}, vote "
+            f"(1/{self.local_player_count})"
+        )
+
+    def record_local_map_vote(self, map_index):
+        if (
+            not self.pass_and_play
+            or self.game_state != "voting"
+            or self.local_map_voter_index >= self.local_player_count
+            or map_index < 0
+            or map_index >= len(self.maps)
+        ):
+            return
+
+        self.local_map_votes.append(self.maps[map_index])
+        self.local_map_voter_index += 1
+        self.votes_received = self.local_map_voter_index
+
+        if self.local_map_voter_index < self.local_player_count:
+            next_player = self.local_player_ids[self.local_map_voter_index]
+            self.map_vote_subtitle.set_text(
+                f"Pass to Player {next_player} to vote "
+                f"({self.local_map_voter_index + 1}/{self.local_player_count})"
+            )
+            return
+
+        selected_map = max(
+            self.maps,
+            key=self.local_map_votes.count
+        )
+        self.hide_map_voting()
+        self.new(os.path.join("_images", "maps", selected_map))
+        self.menu_panel.hide()
+        self.info_panel.show()
+        self.start_local_placement()
 
     def hide_map_voting(self):
         # clear the old map choices before leaving the voting screen
@@ -638,22 +700,31 @@ class Game:
         self.local_game_complete = False
         self.local_placement_index = 0
         self.local_placement_active = False
-        self.local_placement_click_blocked = False
+        self.pending_placement_clicks.clear()
         self.local_placements.clear()
+        self.local_map_votes.clear()
+        self.local_map_voter_index = 0
         self.score = 0
         self.new("_images/maps/maps_v3.png")
-        self.menu_panel.hide() # hide menu
-        self.info_panel.show() # show info
-        self.start_local_placement() # start placement
+        self.start_local_map_voting()
 
     def start_local_placement(self):
         self.game_state = "placement" # change state
         self.local_placement_active = False # reset
-        self.local_placement_click_blocked = False
+        self.pending_placement_clicks.clear()
+        self.hide_map_voting()
+        self.menu_panel.hide()
+        self.win_panel.hide()
+        self.player_info_panel.hide()
+        self.player.freeze_movement = True
+        self.player.has_won = False
+        self.player.final_time = 0
+        self.current_time = 0
         self.info_panel.show()
         self.local_placement_panel.show() # show ui
         player_id = self.local_player_ids[self.local_placement_index] # set ui
         self.local_placement_title.set_text(f"Player {player_id}: Place a Crate") # update ui
+        self.client_id_label.set_text(f"Local Player: {player_id}")
         self.local_placement_prompt.set_text(
             "Click Start Placement to start placing."
         ) # helpful tip
@@ -688,7 +759,7 @@ class Game:
         self.menu_panel.hide()
         self.local_placement_panel.hide()
         self.local_placement_active = False
-        self.local_placement_click_blocked = False
+        self.pending_placement_clicks.clear()
         self.player.respawn() # respawn player
         self.player.has_won = False # reset
         self.player.final_time = 0
@@ -717,6 +788,8 @@ class Game:
         self.player.has_won = True
         self.player.freeze_movement = True
         self.game_state = "leaderboard"
+        self.menu_panel.hide()
+        self.local_placement_panel.hide()
         self.win_panel.show()
         self.info_panel.hide()
         self.player_info_panel.hide()
@@ -740,11 +813,12 @@ class Game:
         self.local_round_finished = False
         self.local_placement_index = 0
         self.local_placement_active = False
-        self.local_placement_click_blocked = False
+        self.pending_placement_clicks.clear()
         self.local_placements.clear()
         self.player.respawn()
         self.player.has_won = False
         self.player.freeze_movement = True
+        self.current_time = 0
         self.start_local_placement()
 
     def finish_local_round(self):
@@ -801,9 +875,10 @@ class Game:
             if index < len(standings):
                 player_id, finish_time = standings[index]
                 score = self.local_scores[player_id]
+
                 label.set_text(
                     f"{index + 1}. Player {player_id} - "
-                    f"{finish_time:.2f}s | {score} pts"
+                    f"{finish_time:.2f}s : {score} pts"
                 )
                 label.show()
             else:
@@ -1191,6 +1266,26 @@ class Game:
         for event in pg.event.get():
             self.manager.process_events(event)
 
+            # handle clicks on the main instead of sprite
+            if (
+                event.type == pg.MOUSEBUTTONDOWN
+                and event.button == 1
+                and self.game_state == "placement"
+            ):
+                visible_panels = (
+                    self.info_panel,
+                    self.player_info_panel,
+                    self.center_panel,
+                    self.menu_panel,
+                    self.win_panel,
+                    self.local_placement_panel
+                )
+                if not any( # if the panel is visible and there is a collide point
+                    panel.visible and panel.rect.collidepoint(event.pos)
+                    for panel in visible_panels
+                ): # add pending placement pos if none
+                    self.pending_placement_clicks.append(event.pos)
+
             if event.type == pg.QUIT: # input: player QUITs the game
                 if (self.score > self.high_score):
                     with open(path.join(self.game_dir, self.game_save_file), 'w') as file:
@@ -1208,14 +1303,11 @@ class Game:
 
             if event.type == pygame_gui.UI_BUTTON_PRESSED:
               if event.ui_element in self.map_vote_buttons:
-                    if (
-                        self.game_state == "voting"
-                        and not self.has_voted
-                        and self.network
-                    ):
-                        # get map index based on the button we pressed
+                    if self.game_state == "voting":
                         map_index = self.map_vote_buttons.index(event.ui_element)
-                        if map_index < len(self.maps): # make sure it is within bounds
+                        if self.pass_and_play:
+                            self.record_local_map_vote(map_index)
+                        elif not self.has_voted and self.network and map_index < len(self.maps):
                             self.network.send(
                                 f"vote:{self.client_number}:{self.maps[map_index]}"
                             ) # send vote
@@ -1255,7 +1347,6 @@ class Game:
                             and self.game_state == "placement"
                             and not self.local_placement_active
                         ):
-                            self.local_placement_click_blocked = True
                             self.local_placement_active = True
                             self.local_placement_panel.hide()
                     case self.local_player_add_button:
@@ -1320,7 +1411,10 @@ class Game:
         else:
             self.info_panel.hide()
 
-        if in_round:
+        show_player_info = in_round and (
+            not self.pass_and_play or self.game_state == "playing"
+        )
+        if show_player_info:
             self.player_info_panel.show()
         else:
             self.player_info_panel.hide()

@@ -412,14 +412,14 @@ class MouseTile(Sprite):
 
     def update(self):
         if self.game.game_state != "placement":
+            self.game.pending_placement_clicks.clear()
             return # only allow placement in placement phase
         if self.game.pass_and_play:
             if not self.game.local_placement_active:
+                self.game.pending_placement_clicks.clear()
                 return # wait until the local player starts placing
-            if self.game.local_placement_click_blocked:
-                self.game.local_placement_click_blocked = False
-                return # ignore the click that closed the prompt
         elif self.game.player_status.get(self.game.client_number) == "placed":
+            self.game.pending_placement_clicks.clear()
             return # already placed
         
         # get mouse pos, but center it
@@ -430,21 +430,13 @@ class MouseTile(Sprite):
         self.rect.x = rounded_pos.x 
         self.rect.y = rounded_pos.y
 
-        # detect mouse left click
-        if (pg.mouse.get_just_pressed()[0]):
-            if (
-                self.game.ready_button.rect.collidepoint(pg.mouse.get_pos())
-                or (
-                    self.game.pass_and_play
-                    and self.game.local_placement_panel.rect.collidepoint(
-                        pg.mouse.get_pos()
-                    )
-                )
-            ):
-                return # ignore mouse clicks with ui
-            
+        # handle each click event once instead of checking the held mouse button
+        if self.game.pending_placement_clicks:
+            click_position = self.game.pending_placement_clicks.pop(0)
             print("click")
-            pos = vec(rounded_pos.x/TILESIZE, rounded_pos.y/TILESIZE) # wall wants tile coords
+            tile_x = round((click_position[0] - TILESIZE / 2) / TILESIZE)
+            tile_y = round((click_position[1] - TILESIZE / 2) / TILESIZE)
+            pos = vec(tile_x, tile_y) # wall wants tile coords
 
             for i in range(30): # particle before to make it under wall
                 Particle(self.game, pos, 20)

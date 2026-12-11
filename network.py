@@ -16,8 +16,8 @@ class Network:
         self.client = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
 
         # sets server address
-        # self.server = "127.0.0.1" # to run server and main on same computer
-        self.server = "10.12.40.127" # set server as computer IP (for internet hosting)
+        self.server = "127.0.0.1" # to run server and main on same computer
+        #self.server = "10.12.40.127" # set server as computer IP (for internet hosting)
         self.port = 5555
         self.addr = (self.server, self.port)
         self.messages = Queue()
