@@ -1087,7 +1087,8 @@ class Game:
                 # position : player pos : pos x : pos y
                 case "position" if len(parts) == 4:
                     player_id = int(parts[1])
-                    self.player_joined(player_id)
+                    if player_id not in self.loaded_players:
+                        continue
                     self.loaded_players[player_id].set_remote_position(float(parts[2]), float(parts[3]))
                 # coin collected: player who collected : coin id
                 case "coin_collected" if len(parts) == 3:
@@ -1167,7 +1168,9 @@ class Game:
                     self.game_state = "playing"
                     self.override_end_sent = False
                     print("fini place")
-                    self.start_time = pg.time.get_ticks() # reset start time
+                    elapsed = float(parts[1]) if len(parts) == 2 else 0.0
+                    self.current_time = elapsed
+                    self.start_time = pg.time.get_ticks() - int(elapsed * 1000)
 
                 # all players finished course : finish times
                 case "all_players_finished":

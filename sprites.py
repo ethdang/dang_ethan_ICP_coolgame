@@ -142,7 +142,7 @@ class Player(Sprite):
             self.facing_dir = 1
 
         # jump
-        if (keys[pg.K_UP] or keys[pg.K_w]) and self.touching_ground: # if up is pressed and touching ground
+        if (keys[pg.K_UP] or keys[pg.K_w] or keys[pg.K_SPACE]) and self.touching_ground: # if up is pressed and touching ground
             self.acc.y = -PLAYER_JUMP
             self.touching_ground = False
             self.state = "jumping"
@@ -204,6 +204,7 @@ class Player(Sprite):
             # player dances, add anim later
 
         if kill_hits:
+            
             self.respawn()
 
     def respawn(self):

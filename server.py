@@ -6,7 +6,7 @@ import time
 from collections import Counter
 from _thread import * # thread lets the server have multple clients
 import sys
-from threading import RLock
+from threading import RLock, Timer
 from settings import *
 
 '''
@@ -96,6 +96,7 @@ def choose_map_if_voting_complete():
     # choose randomly if there is a tie
     selected_map = random.choice(winning_maps)
     game_state["phase"] = "placement"
+    game_state["selected_map"] = selected_map
     return selected_map
 
 
@@ -174,28 +175,15 @@ def end_round_after_timeout(client_id):
             if current_player["finished"]
         ] # get all those who finished
 
-        for player_id, current_player in players.items():
-            if not current_player["finished"]:
-                # players who did not finish get the time limit as their time
-                current_player["finished"] = True # update values for ecah player
-                current_player["finish_time"] = float(ROUND_TIME_LIMIT)
-                finish_times[player_id] = float(ROUND_TIME_LIMIT)
-
-        if finishers: # if we have at least one finisher (dict is not empty)
-            if finishers.count() == 1:
-                finishers[0]["score"] += POINTS_PER_ONLY_FINISHER
-            else:
-                fastest_client_id = min(
-                    finishers,
-                    key=lambda player_id: players[player_id]["finish_time"]
-                )
-                # get the fastest player and increase score
-                players[fastest_client_id]["score"] += POINTS_PER_FINISHED_FIRST
+        # A finish already earned the base point. Only add the difference.
+        if finishers:
+            fastest = min(finishers, key=lambda pid: players[pid]["finish_time"])
+            reward = POINTS_PER_ONLY_FINISHER if len(finishers) == 1 else POINTS_PER_FINISHED_FIRST
+            players[fastest]["score"] += reward - POINTS_PER_FINISH
 
         leaderboard = ",".join(
-            f"{player_id}={current_player['finish_time']}"
-            for player_id, current_player in players.items()
-        ) # get dict as leaderboard string
+            f"{pid}={players[pid]['finish_time']}" for pid in finishers
+        )
 
         # None means this event should be sent to every connected player
         outgoing.append((f"all_players_finished:{leaderboard}", None))
@@ -211,14 +199,52 @@ def end_round_after_timeout(client_id):
     return outgoing
 
 
-def threaded_client(conn, client_id): # client id is the client who sent
+def expire_round(started):
+    # A client clock can reach zero slightly before the server clock,
+    # so the server timer makes the final timeout decision.
+    with map_vote_lock:
+        # Ignore stale timers and timers fired after the round has ended
+        # or when no players remain.
+        if game_state["round_started_at"] != started or not game_state["players"]:
+            return
+
+        # Process the timeout and broadcast each returned message to the
+        # specified players.
+        for message, exclude in end_round_after_timeout(next(iter(game_state["players"]))):
+            broadcast(message, exclude)
+
+
+def start_if_placed():
+    # Read the placement state once so all checks use the same snapshot.
+    players = game_state["players"]
+    if game_state["phase"] == "placement" and players and all(
+        player["has_placed"] for player in players.values()
+    ):
+        # move the round into play and start a server-side timeout timer
+        game_state["phase"] = "playing"
+        game_state["round_started_at"] = time.monotonic()
+        # capture the round's start time so old timers cannot expire a newer round
+        timer = Timer(ROUND_TIME_LIMIT, expire_round, args=(game_state["round_started_at"],))
+        # let the timer run without preventing the server from shutting down
+        # mark as daemon thread, meaning it will not keep the server alive after main program exits
+        timer.daemon = True
+        timer.start()
+        # notify all clients that placement is complete and play can begin
+        broadcast("finished_placement")
+
+
+def threaded_client(conn, client_id):
+    pending = b"" # client id is the client who sent
     while True:
         try:
             data = conn.recv(2048) # recieve data, maximum amt of byte 2048
             if not data: # did not recieve, client most likely disconnected
                 print("Disconnected") 
                 break
-            for message in data.decode("utf-8").splitlines(): 
+            pending += data
+            *lines, pending = pending.split(b"\n")
+            for line in lines:
+                message = line.decode("utf-8")
                 parts = message.split(":")
                 # handle some messages to store in server
 
@@ -346,25 +372,16 @@ def threaded_client(conn, client_id): # client id is the client who sent
                             broadcast(outgoing_message, exclude=excluded_client)
                         continue
 
-                    case "placed":
-                        game_state["players"][client_id]["has_placed"] = True
-                        broadcast(f"player_status:{client_id}:{"finished_placement"}")
-
-                        done_placed = 0
-                        for player in game_state["players"].values(): # check if all players have placed
-                            if player["has_placed"]:
-                                done_placed += 1
-
-                        if done_placed == len(game_state["players"]): 
-                            for player in game_state["players"].values(): # check if all players have placed
-                                if player["has_placed"]:
-                                    player["has_placed"] = False
-
-                            game_state["phase"] = "playing"
-                            game_state["round_started_at"] = time.monotonic()
-                            broadcast("finished_placement")
-
-                        # dont continue because we still want the wall to be placed
+                    case "placed" if len(parts) == 5:
+                        with map_vote_lock:
+                            player = game_state["players"][client_id]
+                            if game_state["phase"] != "placement" or player["has_placed"]:
+                                continue
+                            player["has_placed"] = True
+                            game_state["walls"].append(message)
+                            broadcast(message, exclude=conn)
+                            start_if_placed()
+                        continue
 
                     # handle score to basically ignore sending it back to the player who sent whilst updating game state
                     case "score" if len(parts) == 3:
@@ -387,12 +404,16 @@ def threaded_client(conn, client_id): # client id is the client who sent
             if player["voted_map"] is not None
         )
         voter_count = len(game_state["players"])
-        if not voter_count and game_state["phase"] == "voting":
+        finish_times.pop(client_id, None)
+        if not voter_count:
+            game_state["walls"].clear()
+            game_state["round_started_at"] = None
             game_state["phase"] = "waiting"
             game_state["map"] = []
             selected_map = None
         else:
             selected_map = choose_map_if_voting_complete()
+            start_if_placed()
 
     if voter_count and game_state["phase"] == "voting":
         broadcast(f"vote_progress:{votes_received}:{voter_count}")
@@ -413,7 +434,7 @@ def broadcast(message, exclude=None):
         try: # send data to all clients except excluded
             client.sendall((message + "\n").encode())
         except socket.error:
-            clients.remove(client) # remove client if they cannot recieve
+            pass  # The receiving thread owns disconnect cleanup.
 
 while True:
     conn, addr = s.accept() # wait for client
@@ -422,6 +443,39 @@ while True:
         client_id = next_client_id # set client id to be +1 from previous
         next_client_id += 1
 
+        # send the ID first, then replay the current match before live broadcasts.
+        messages = [str(client_id)]
+        players = game_state["players"]
+        # pid = player id
+        for pid, player in players.items():
+            messages.append(f"player_joined:{pid}")
+            if player["ready"]:
+                messages.append(f"player_ready:{pid}")
+
+        # handle some events on join to ensure ALL clients are synced
+
+        phase = game_state["phase"]
+        if phase != "waiting":
+            messages.append("map_options:" + ",".join(game_state["map"]))
+        if phase == "voting":
+            messages.append("map_voting_started")
+        elif phase in ("placement", "playing", "leaderboard"):
+            messages.append("map_selected:" + game_state["selected_map"])
+            messages.extend(game_state["walls"])
+            if phase == "playing":
+                elapsed = time.monotonic() - game_state["round_started_at"]
+                messages.append(f"finished_placement:{elapsed}")
+            elif phase == "leaderboard":
+                results = ",".join(
+                    f"{pid}={player['finish_time']}" for pid, player in players.items()
+                    if player["finish_time"] is not None
+                )
+                messages.append("all_players_finished:" + results)
+        try:
+            conn.sendall(("\n".join(messages) + "\n").encode())
+        except OSError:
+            conn.close()
+            continue
         clients.append(conn)
         # add empty player data to new player
         game_state["players"][client_id] = {
@@ -433,28 +487,8 @@ while True:
             "voted_map": None
         }
 
-    conn.sendall((str(client_id) + "\n").encode())
-    for existing_client_id in range(1, client_id):
-        conn.sendall((f"player_joined:{existing_client_id}\n").encode())
-        conn.sendall((f"player_status:{client_id}:{" "}\n").encode())
-    voting_progress_message = None
-    with map_vote_lock:
-        if game_state["phase"] == "voting":
-            conn.sendall(
-                (f"map_options:{','.join(game_state['map'])}\n").encode()
-            )
-            votes_received = sum(
-                1 for player in game_state["players"].values()
-                if player["voted_map"] is not None
-            )
-            conn.sendall(b"map_voting_started\n")
-            voting_progress_message = (
-                f"vote_progress:{votes_received}:{len(game_state['players'])}"
-            )
-    broadcast(f"player_joined:{client_id}")
-    broadcast(f"player_status:{client_id}:{" "}")
-    if voting_progress_message is not None:
-        broadcast(voting_progress_message)
-
-    # start client thread
+        broadcast(f"player_joined:{client_id}")
+        if phase == "voting":
+            votes = sum(player["voted_map"] is not None for player in players.values())
+            broadcast(f"vote_progress:{votes}:{len(players)}")
     start_new_thread(threaded_client, (conn, client_id))
