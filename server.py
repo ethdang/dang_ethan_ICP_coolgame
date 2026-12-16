@@ -100,6 +100,51 @@ def choose_map_if_voting_complete():
     return selected_map
 
 
+def complete_round_if_resolved(players, outgoing):
+    if not players or any(
+        not player["finished"] and not player["dead"]
+        for player in players.values()
+    ): # make sure there are players and all have finished or died
+        return
+
+    game_state["phase"] = "leaderboard" # set next phase
+    game_state["round_started_at"] = None # time round started to none
+    finishers = [
+        player_id
+        for player_id, player in players.items()
+        if player["finished"]
+    ] # add finishers
+
+    if finishers:
+        fastest_client_id = min(
+            finishers,
+            key=lambda player_id: players[player_id]["finish_time"]
+        ) # get fastest client from fastest times
+
+        # Some points may have already been added by POINTS_PER_FINISH.
+        reward = (
+            POINTS_PER_ONLY_FINISHER
+            if len(finishers) == 1
+            else POINTS_PER_FINISHED_FIRST
+        )
+        players[fastest_client_id]["score"] += reward - POINTS_PER_FINISH
+        # create a leaderboard string using join to format a dictionary as string
+        leaderboard = ",".join(
+            f"{player_id}={players[player_id]['finish_time']}"
+            for player_id in finishers
+        )
+        # send the final leaderboard to everyone
+        outgoing.append((f"all_players_finished:{leaderboard}", None))
+    else:
+        outgoing.append(("all_players_died", None))
+
+    # for each player, update their score
+    for player_id, player in players.items():
+        outgoing.append((f"updated_score:{player_id}:{player['score']}", None))
+        status = "dead" if player["dead"] else "finished" # inline variable assignment
+        outgoing.append((f"player_status:{player_id}:{status}", None))
+
+
 def record_player_finish(client_id, finish_time, conn):
     # collect messages here so they can be broadcast after releasing the lock
     outgoing = []
@@ -109,45 +154,37 @@ def record_player_finish(client_id, finish_time, conn):
             player is None
             or game_state["phase"] != "playing"
             or player["finished"]
+            or player["dead"]
         ):
             return outgoing
 
-        player["finished"] = True # set the player as finished
-        player["finish_time"] = finish_time # set their finish time
-        player["score"] += POINTS_PER_FINISH # increment score
-        finish_times[client_id] = finish_time # add to finish times
+        player["finished"] = True  # set the player as finished
+        player["finish_time"] = finish_time
+        player["score"] += POINTS_PER_FINISH  # increment score
+        finish_times[client_id] = finish_time  # add to finish times
 
         # the second value excludes the player who sent this event
         outgoing.append((f"player_finished:{client_id}:{finish_time}", conn))
+        complete_round_if_resolved(game_state["players"], outgoing)
 
-        players = game_state["players"]
-        if all(current_player["finished"] for current_player in players.values()): # all player finished
-            game_state["phase"] = "leaderboard" # leaderboard phase
-            game_state["round_started_at"] = None # time round started to none
-            fastest_client_id = min(
-                players,
-                key=lambda player_id: players[player_id]["finish_time"]
-            ) # get fastest client from fastest times
+    return outgoing
 
-            # some points may have already been added by the POINTS_PER_FINISH
-            players[fastest_client_id]["score"] += POINTS_PER_FINISHED_FIRST - POINTS_PER_FINISH
 
-            # create a leaderboard string using join to format a dictionary as string
-            leaderboard = ",".join(
-                f"{player_id}={current_player['finish_time']}"
-                for player_id, current_player in players.items()
-            )
+def record_player_death(client_id):
+    outgoing = []
+    with map_vote_lock:
+        player = game_state["players"].get(client_id)
+        if (
+            player is None
+            or game_state["phase"] != "playing"
+            or player["finished"]
+            or player["dead"]
+        ):
+            return outgoing
 
-            # send the final leaderboard to everyone
-            outgoing.append((f"all_players_finished:{leaderboard}", None))
-
-            # for each player, update their score
-            for player_id, finished_player in players.items():
-                outgoing.append(
-                    (f"updated_score:{player_id}:{finished_player['score']}", None)
-                )
-                outgoing.append((f"player_status:{player_id}:finished", None))
-                finished_player["finished"] = False
+        player["dead"] = True
+        outgoing.append((f"player_status:{client_id}:dead", None))
+        complete_round_if_resolved(game_state["players"], outgoing)
 
     return outgoing
 
@@ -175,7 +212,7 @@ def end_round_after_timeout(client_id):
             if current_player["finished"]
         ] # get all those who finished
 
-        # A finish already earned the base point. Only add the difference.
+        # a finish already earned the base point, only add difference
         if finishers:
             fastest = min(finishers, key=lambda pid: players[pid]["finish_time"])
             reward = POINTS_PER_ONLY_FINISHER if len(finishers) == 1 else POINTS_PER_FINISHED_FIRST
@@ -193,29 +230,30 @@ def end_round_after_timeout(client_id):
             outgoing.append(
                 (f"updated_score:{player_id}:{finished_player['score']}", None)
             )
-            outgoing.append((f"player_status:{player_id}:finished", None))
+            status = "dead" if finished_player["dead"] else "finished"
+            outgoing.append((f"player_status:{player_id}:{status}", None))
             finished_player["finished"] = False
 
     return outgoing
 
 
 def expire_round(started):
-    # A client clock can reach zero slightly before the server clock,
-    # so the server timer makes the final timeout decision.
+    # a client clock can reach zero slightly before the server clock,
+    # so the server timer makes the final timeout decision
     with map_vote_lock:
         # Ignore stale timers and timers fired after the round has ended
         # or when no players remain.
         if game_state["round_started_at"] != started or not game_state["players"]:
             return
 
-        # Process the timeout and broadcast each returned message to the
-        # specified players.
+        # process the timeout and broadcast each returned message to the
+        # specified players
         for message, exclude in end_round_after_timeout(next(iter(game_state["players"]))):
             broadcast(message, exclude)
 
 
 def start_if_placed():
-    # Read the placement state once so all checks use the same snapshot.
+    # read the placement state once so all checks use the same snapshot
     players = game_state["players"]
     if game_state["phase"] == "placement" and players and all(
         player["has_placed"] for player in players.values()
@@ -285,6 +323,7 @@ def threaded_client(conn, client_id):
                                     ready_player["ready"] = False
                                     ready_player["voted_map"] = None
                                     ready_player["finished"] = False
+                                    ready_player["dead"] = False
                                     ready_player["finish_time"] = None
                                     ready_player["has_placed"] = False
                                     outgoing.append((f"set_status:{player_id}: ", None))
@@ -364,6 +403,12 @@ def threaded_client(conn, client_id):
                         ):
                             broadcast(outgoing_message, exclude=excluded_client)
                         continue # skip other broadcast message
+                    case "died" if len(parts) == 2:
+                        for outgoing_message, excluded_client in record_player_death(
+                            client_id
+                        ):
+                            broadcast(outgoing_message, exclude=excluded_client)
+                        continue
                     case "override_end" if len(parts) == 2:
                         # only the first valid timeout request will produce messages
                         for outgoing_message, excluded_client in end_round_after_timeout(
@@ -470,7 +515,10 @@ while True:
                     f"{pid}={player['finish_time']}" for pid, player in players.items()
                     if player["finish_time"] is not None
                 )
-                messages.append("all_players_finished:" + results)
+                if players and all(player["dead"] for player in players.values()):
+                    messages.append("all_players_died")
+                else:
+                    messages.append("all_players_finished:" + results)
         try:
             conn.sendall(("\n".join(messages) + "\n").encode())
         except OSError:
@@ -481,6 +529,7 @@ while True:
         game_state["players"][client_id] = {
             "ready": False,
             "finished": False,
+            "dead": False,
             "finish_time": None,
             "score" : 0,
             "has_placed": False, # has the player placed their object yet

@@ -4,6 +4,8 @@
 # pygame ui https://pygame-gui.readthedocs.io/en/latest/quick_start.html
 
 # AI USAGE
+# - making ui fade when in front of player
+#   - i dont really know how ui fade works, and it was more of a QOL that helps with sight reading a level
 # - making the ui better
 #   - i understand how ui and events work, it would just be very time consuming
 # - implementing pass and play
@@ -19,6 +21,7 @@
 import pygame as pg
 import pygame_gui # pygame ui
 import os as os
+import random as random_module
 # import sprites so we can access our sprites
 from sprites import *
 # import settings so we can access our settings and use MODULARITY
@@ -113,6 +116,7 @@ class Game:
         self.local_player_ids = list(range(1, self.local_player_count + 1))
         self.local_turn_index = 0
         self.local_round_finish_times = {}
+        self.local_round_dead = set()
         self.local_scores = {}
         self.local_round_number = 1
         self.local_round_finished = False
@@ -127,6 +131,7 @@ class Game:
         self.maps = []
         self.map_previews = []
         self.map_vote_buttons = []
+        self.map_vote_labels = []
         self.has_voted = False
         self.votes_received = 0
         self.voter_count = 0
@@ -250,6 +255,7 @@ class Game:
             self.map_vote_2,
             self.map_vote_3
         )
+
         for button in self.map_vote_buttons:
             button.hide()
 
@@ -502,6 +508,22 @@ class Game:
             preview.hide()
             self.map_previews.append(preview)
 
+            # better you formatting for good map titles
+            map_label = pygame_gui.elements.UILabel(
+                relative_rect=pg.Rect(
+                    button.rect.left + 8,
+                    button.rect.bottom - 42,
+                    button.rect.width - 16,
+                    32
+                ),
+                text=os.path.splitext(map_name)[0].replace("_", " ").title(),
+                manager=self.manager,
+                object_id="#map_card_label"
+            )
+            map_label.change_layer(3)
+            self.map_vote_labels.append(map_label)
+
+    # start the map voting (server)
     def start_map_voting(self):
         self.has_voted = False
         self.votes_received = 0
@@ -510,6 +532,8 @@ class Game:
             if self.pass_and_play
             else len(self.loaded_players) or 1
         )
+
+        # hide most panels
         self.game_state = "voting"
         self.ready_button.hide()
         self.menu_panel.hide()
@@ -537,12 +561,20 @@ class Game:
             if map_name.lower().endswith(".png")
             and os.path.isfile(os.path.join(maps_path, map_name))
         )
+
+        # get the map names via the maps folder, check for .png
+
         if not map_names:
+            # raise flags an error
             raise RuntimeError(f"No map PNG files found in {maps_path}")
 
         self.local_map_votes.clear()
         self.local_map_voter_index = 0
-        self.show_map_options(map_names)
+        map_options = random_module.sample(
+            map_names,
+            min(len(self.map_vote_buttons), len(map_names))
+        )
+        self.show_map_options(map_options)
         self.start_map_voting()
         self.map_vote_subtitle.set_text(
             f"Player {self.local_player_ids[0]}, vote "
@@ -556,13 +588,14 @@ class Game:
             or self.local_map_voter_index >= self.local_player_count
             or map_index < 0
             or map_index >= len(self.maps)
-        ):
+        ): # ensure it is in proper state for no errors
             return
 
-        self.local_map_votes.append(self.maps[map_index])
-        self.local_map_voter_index += 1
+        self.local_map_votes.append(self.maps[map_index]) # add vote to votes
+        self.local_map_voter_index += 1 # increase
         self.votes_received = self.local_map_voter_index
 
+        # if there are still people who have to vote
         if self.local_map_voter_index < self.local_player_count:
             next_player = self.local_player_ids[self.local_map_voter_index]
             self.map_vote_subtitle.set_text(
@@ -574,9 +607,10 @@ class Game:
         selected_map = max(
             self.maps,
             key=self.local_map_votes.count
-        )
+        ) # get map with most votes, if tie it will choose the object with lowest index
+
         self.hide_map_voting()
-        self.new(os.path.join("_images", "maps", selected_map))
+        self.new(os.path.join("_images", "maps", selected_map)) # initialize with selected map
         self.menu_panel.hide()
         self.info_panel.show()
         self.start_local_placement()
@@ -591,6 +625,9 @@ class Game:
         for preview in self.map_previews:
             preview.kill()
         self.map_previews.clear()
+        for label in self.map_vote_labels:
+            label.kill()
+        self.map_vote_labels.clear()
 
     def update_lobby_display(self):
         # update the slots and hide unused ones
@@ -673,6 +710,7 @@ class Game:
         self.update_game_mode_display() # update the game mode ui
         self.update_lobby_display() # update the lobby
 
+    # when clicking the add player, basically create a new local player
     def adjust_local_player_count(self, change):
         if not self.pass_and_play:
             return
@@ -694,6 +732,7 @@ class Game:
             player_id: 0 for player_id in self.local_player_ids
         }
         self.local_round_finish_times.clear()
+        self.local_round_dead.clear()
         self.local_round_number = 1
         self.local_turn_index = 0
         self.local_round_finished = False
@@ -806,9 +845,49 @@ class Game:
 
         self.win_continue_button.enable()
 
+    # finish via a death, basically the same as finish local turn but for death
+    def finish_local_death(self):
+        if (
+            not self.pass_and_play
+            or self.game_state != "playing"
+            or self.local_round_finished
+        ):
+            return
+
+        player_id = self.local_player_ids[self.local_turn_index]
+        if (
+            player_id in self.local_round_finish_times
+            or player_id in self.local_round_dead
+        ):
+            return
+
+        self.local_round_dead.add(player_id)
+        self.player.freeze_movement = True
+        self.player.vel = vec(0, 0)
+        self.player.acc = vec(0, 0)
+
+        if self.local_turn_index == len(self.local_player_ids) - 1:
+            self.finish_local_round()
+            return
+
+        next_player = self.local_player_ids[self.local_turn_index + 1]
+        self.game_state = "leaderboard"
+        self.menu_panel.hide()
+        self.local_placement_panel.hide()
+        self.info_panel.hide()
+        self.player_info_panel.hide()
+        self.update_local_leaderboard()
+        self.win_title_label.set_text(f"Player {player_id} died!")
+        self.winner_label.set_text(f"Pass the controls to Player {next_player}")
+        self.win_standings_title.set_text("Times so far")
+        self.win_continue_button.set_text(f"Start Player {next_player}")
+        self.win_continue_button.enable()
+        self.win_panel.show()
+
     def start_local_round(self):
         self.local_round_number += 1
         self.local_round_finish_times.clear()
+        self.local_round_dead.clear()
         self.local_turn_index = 0
         self.local_round_finished = False
         self.local_placement_index = 0
@@ -822,6 +901,13 @@ class Game:
         self.start_local_placement()
 
     def finish_local_round(self):
+        self.game_state = "leaderboard"
+        self.player.freeze_movement = True
+        self.menu_panel.hide()
+        self.local_placement_panel.hide()
+        self.info_panel.hide()
+        self.player_info_panel.hide()
+        self.win_panel.show()
         standings = sorted(
             self.local_round_finish_times.items(),
             key=lambda result: (result[1], result[0])
@@ -832,8 +918,13 @@ class Game:
 
         if standings:
             fastest_player = standings[0][0]
+            reward = (
+                POINTS_PER_ONLY_FINISHER
+                if len(standings) == 1
+                else POINTS_PER_FINISHED_FIRST
+            )
             self.local_scores[fastest_player] += (
-                POINTS_PER_FINISHED_FIRST - POINTS_PER_FINISH
+                reward - POINTS_PER_FINISH
             )
 
         self.local_round_finished = True
@@ -856,13 +947,17 @@ class Game:
                 self.local_scores,
                 key=self.local_scores.get
             )
-            self.win_title_label.set_text(
-                f"Round {self.local_round_number} Leaderboard"
-            )
-            self.winner_label.set_text(
-                f"Player {leader_id} leads with "
-                f"{self.local_scores[leader_id]} points"
-            )
+            if not self.local_round_finish_times:
+                self.win_title_label.set_text("All players died")
+                self.winner_label.set_text("No one finished this round")
+            else:
+                self.win_title_label.set_text(
+                    f"Round {self.local_round_number} Leaderboard"
+                )
+                self.winner_label.set_text(
+                    f"Player {leader_id} leads with "
+                    f"{self.local_scores[leader_id]} points"
+                )
             self.win_standings_title.set_text("Final Standings")
             self.win_continue_button.set_text("Next Round")
 
@@ -898,11 +993,13 @@ class Game:
 
         standings = sorted(finish_times.items(), key=lambda item: item[1])
         if standings:
+            self.win_title_label.set_text("Round Complete!")
             winner_id, winner_time = standings[0]
             self.winner_label.set_text(
                 f"Winner: Player {winner_id} - {winner_time:g}s"
             )
         else:
+            self.win_title_label.set_text("Round Complete!")
             self.winner_label.set_text("No players finished")
 
         for index, label in enumerate(self.win_standing_labels):
@@ -915,6 +1012,21 @@ class Game:
             else:
                 label.set_text("")
                 label.hide()
+
+    # show network leaderboard
+    def show_network_leaderboard(self, leaderboard, all_players_died=False):
+        self.center_panel.hide()
+        self.info_panel.hide()
+        self.player_info_panel.hide()
+        self.update_leaderboard(leaderboard)
+        self.win_continue_button.enable()
+        self.win_continue_button.set_text("Continue")
+        self.win_panel.show()
+        self.update_win_screen(leaderboard)
+        if all_players_died:
+            self.win_title_label.set_text("All players died")
+            self.winner_label.set_text("No one finished this round")
+        self.game_state = "leaderboard"
 
     # ai: efficient way to have multiple text label things for the leaderboard?
     # (gpt-6-luna)
@@ -1116,6 +1228,8 @@ class Game:
                     player_id = int(parts[1])
                     self.player_status[player_id] = "finished"
                     # self.player_finish_times[player_id] = parts[2]
+                case "player_status" if len(parts) == 3:
+                    self.player_status[int(parts[1])] = parts[2]
                 # updated score : player : score
                 case "updated_score" if len(parts) == 3:
                     player_id = int(parts[1])
@@ -1174,15 +1288,11 @@ class Game:
 
                 # all players finished course : finish times
                 case "all_players_finished":
-                    self.center_panel.hide() # hide the center panel
-                    self.info_panel.hide()
-                    self.player_info_panel.hide()
-                    self.update_leaderboard(parts[1]) # update leaderboard via string dict
-                    self.win_continue_button.enable() # yes more clicky
-                    self.win_continue_button.set_text("Continue")
-                    self.win_panel.show() # show win
-                    self.update_win_screen(parts[1]) # update win screen aswell
-                    self.game_state = "leaderboard" # update game state
+                    leaderboard = parts[1] if len(parts) > 1 else ""
+                    self.show_network_leaderboard(leaderboard)
+
+                case "all_players_died":
+                    self.show_network_leaderboard("", all_players_died=True)
 
                 case "leaderboard_finished":
                     self.win_panel.hide() # hide win
@@ -1321,8 +1431,8 @@ class Game:
 
               match event.ui_element:
                     case self.menu_start_button:
-                        if self.pass_and_play:
-                            self.start_local_game()
+                        if self.pass_and_play: # pass play
+                            self.start_local_game() # start game
                         elif self.network:
                             self.player_status[self.client_number] = "ready" # set ready up
                             self.update_lobby_display() # update display to show that
@@ -1332,36 +1442,36 @@ class Game:
                     case self.win_continue_button:
                         if self.pass_and_play:
                             if self.local_round_finished and self.local_game_complete:
-                                self.new("_images/maps/maps_v3.png")
-                            elif self.local_round_finished:
-                                self.start_local_round()
+                                self.new("_images/maps/maps_v3.png") # main menu background
+                            elif self.local_round_finished: # round finished
+                                self.start_local_round() # start next round (eg. round 1 -> round 2)
                             else:
                                 self.local_turn_index += 1
-                                self.start_local_turn()
+                                self.start_local_turn() # next turn (eg. p1 -> p2)
                         elif self.network:
                             self.win_continue_button.set_text("Waiting...") # waiting for other
                             self.win_continue_button.disable() # no more clicky
                             self.network.send(f"ready:{self.client_number}") # send ready
                     case self.mode_toggle_button:
-                        self.toggle_game_mode()
+                        self.toggle_game_mode() # toggle
                     case self.local_placement_button:
                         if (
-                            self.pass_and_play
-                            and self.game_state == "placement"
-                            and not self.local_placement_active
+                            self.pass_and_play # only for pass and play
+                            and self.game_state == "placement" # state has to be placement
+                            and not self.local_placement_active # not already active
                         ):
-                            self.local_placement_active = True
-                            self.local_placement_panel.hide()
+                            self.local_placement_active = True # set placement active, allow mouse plcement
+                            self.local_placement_panel.hide() # hide panel
                     case self.local_player_add_button:
-                        self.adjust_local_player_count(1)
+                        self.adjust_local_player_count(1) # add player to local
                     case self.local_player_remove_button:
-                        self.adjust_local_player_count(-1)
+                        self.adjust_local_player_count(-1) # remove player from local
                     case self.ready_button:
                         if self.network:
-                            self.network.send(f"ready:{self.client_number}")
-                    case self.center_panel_next_button:
+                            self.network.send(f"ready:{self.client_number}") # if we have network, send ready
+                    case self.center_panel_next_button: # for leaderboard
                         if self.network:
-                            self.network.send(f"ready:{self.client_number}")
+                            self.network.send(f"ready:{self.client_number}") # ready up to server
                 
 
     def draw_text(self, text, size, color, x, y):
@@ -1434,9 +1544,33 @@ class Game:
             case "placement":
                 self.status_label.set_text("Placement phase")
             case "playing":
-                self.status_label.set_text("Playing")
+                self.status_label.set_text(
+                    "You died - waiting for round" if self.player.has_died
+                    else "Playing"
+                )
+
+        # bool determining if we have player is playing and if it is touching the panel
+
+        # chat gpt help
+        fade_info_panel = (
+            hasattr(self, "player")
+            and self.game_state in ("voting", "selection", "placement", "playing")
+            and self.player.rect.colliderect(self.info_panel.rect)
+        )
+        panel_alpha = 15 if fade_info_panel else 255 # in line set
+        panel_rect = self.info_panel.rect.clip(self.screen.get_rect())
+        panel_underlay = (
+            self.screen.subsurface(panel_rect).copy()
+            if fade_info_panel
+            else None
+        )
 
         self.manager.draw_ui(self.screen)
+        if panel_underlay is not None:
+            panel_layer = self.screen.subsurface(panel_rect).copy()
+            panel_layer.set_alpha(panel_alpha)
+            self.screen.blit(panel_underlay, panel_rect.topleft)
+            self.screen.blit(panel_layer, panel_rect.topleft)
         pg.display.flip()
 
 if __name__ == "__main__": # only run if this is the main file

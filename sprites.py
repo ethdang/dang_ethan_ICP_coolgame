@@ -105,6 +105,7 @@ class Player(Sprite):
 
         self.freeze_movement = False
         self.has_won = False
+        self.has_died = False
 
         self.state = 0
 
@@ -203,11 +204,25 @@ class Player(Sprite):
             self.freeze_movement = True
             # player dances, add anim later
 
-        if kill_hits:
-            
-            self.respawn()
+        if kill_hits and not self.has_died and not self.has_won:
+            self.die()
+
+    def die(self): # die function
+        if self.has_died: # already died, skip
+            return
+
+        self.has_died = True # set die
+        self.freeze_movement = True # freeze
+        self.vel = vec(0, 0) # reset
+        self.acc = vec(0, 0)
+
+        if self.game.pass_and_play: # call finish local death
+            self.game.finish_local_death()
+        elif self.game.network: # send to server
+            self.game.network.send(f"died:{self.game.client_number}")
 
     def respawn(self):
+        self.has_died = False
         self.vel = vec(0,0)
         self.acc = vec(0,0)
         self.rect.center = self.pos
@@ -259,6 +274,9 @@ class Player(Sprite):
             self.pos += (self.target_pos - self.pos) * interpolation
             self.rect.center = self.pos
             return # ignore the movement
+
+        if self.has_died:
+            return
         
         if self.game.game_state == "menu":
             return # dont do anything in menu

@@ -166,6 +166,25 @@
             "bold": "0"
         }
     },
+    "#map_card_label": {
+        "colours": {
+            "dark_bg": "#38552B",
+            "normal_text": "#FFF8E8"
+        },
+        "misc": {
+            "shape": "rounded_rectangle",
+            "shape_corner_radius": "8",
+            "border_width": "0",
+            "shadow_width": "1",
+            "text_horiz_alignment": "center",
+            "text_horiz_alignment_padding": "0"
+        },
+        "font": {
+            "name": "KG NEXT TO ME",
+            "size": "16",
+            "bold": "1"
+        }
+    },
     "panel.#score_label": {
         "colours": {
             "normal_text": "#70451B"
